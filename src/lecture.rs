@@ -62,6 +62,10 @@ pub enum LectureCmd {
         /// Force re-extracting slide keyframe JPEGs even if already cached in `.local-data/media/`
         #[arg(long)]
         refresh_frames: bool,
+
+        /// Omit inlining companion Markdown handbooks into the deck's notes (useful when splitting handbook chapters into child cards)
+        #[arg(long)]
+        omit_companion_notes: bool,
     },
 
     /// Batch-import all rendered video lectures under a workspace directory into thematic collections
@@ -135,6 +139,7 @@ pub struct ImportOptions {
     pub copy_video: bool,
     pub skip_frames: bool,
     pub refresh_frames: bool,
+    pub omit_companion_notes: bool,
 }
 
 // ============================================================================
@@ -291,44 +296,40 @@ fn classify_preset(slug: &str, title_hint: &str, tags: &[String]) -> &'static Co
         tags.join(" ").to_ascii_lowercase()
     );
     if [
-        "math", "geometry", "tensor", "riemann", "proof", "lean", "physics", "quantum",
-        "algebra", "topology", "poincare", "dot-product", "cube", "几何", "数学", "物理",
-        "定理", "证明", "群论", "素数", "张量",
+        "math", "geometry", "algebra", "calculus", "topology", "proof", "theorem",
+        "physics", "quantum", "mechanics", "数学", "几何", "代数", "物理", "定理", "证明",
     ]
     .iter()
     .any(|k| hay.contains(k))
     {
         &PRESET_MATH_PHYSICS
     } else if [
-        "compiler", "type", "monad", "effect", "gc", "perceus", "rust", "calcit", "nim",
-        "koka", "parser", "parse-dont", "utf8", "dfa", "async-runtime", "jiff", "fp-",
-        "编译器", "类型", "函数式", "自动机", "异步运行时",
+        "compiler", "type", "functional", "monad", "effect", "gc", "memory", "runtime",
+        "async", "parser", "syntax", "language", "编译器", "类型", "函数式", "运行时",
     ]
     .iter()
     .any(|k| hay.contains(k))
     {
         &PRESET_PL_COMPILERS
     } else if [
-        "css", "react", "browser", "chrome", "w3c", "ray-tracing", "vk-", "webgpu",
-        "shader", "solid", "frontend", "design-system", "mobile-dynamic", "前端", "渲染",
-        "光追", "浏览器", "组件库",
+        "css", "html", "browser", "web", "frontend", "ui", "design-system", "graphics",
+        "shader", "render", "ray-tracing", "前端", "浏览器", "渲染", "图形", "组件",
     ]
     .iter()
     .any(|k| hay.contains(k))
     {
         &PRESET_WEB_GRAPHICS
     } else if [
-        "k8s", "kubernetes", "k3s", "wasm", "wasi", "wadm", "clickhouse", "database",
-        "kv", "deploy", "jepa", "transformer", "llm", "mcts", "架构", "部署", "容器",
-        "神经网络", "数据库",
+        "cloud", "container", "kubernetes", "wasm", "wasi", "database", "storage",
+        "distributed", "deploy", "ai", "neural", "model", "架构", "部署", "容器", "数据库",
     ]
     .iter()
     .any(|k| hay.contains(k))
     {
         &PRESET_SYSTEMS_AI
     } else if [
-        "darwin", "medicine", "evolution", "smoke-detector", "chronicle", "go", "game",
-        "strategy", "演化", "医学", "围棋", "推演", "纪传",
+        "science", "biology", "evolution", "game", "strategy", "history", "culture",
+        "科学", "演化", "博弈", "推演", "历史", "人文",
     ]
     .iter()
     .any(|k| hay.contains(k))
@@ -456,6 +457,15 @@ pub fn scan_lectures(root: &Path) -> Result<Vec<ScannedLectureInfo>, String> {
     Ok(out)
 }
 
+fn is_spatial_vr_variant(stem: &str) -> bool {
+    let lower = stem.to_ascii_lowercase();
+    lower.contains("_180_lr")
+        || lower.contains("_3d_lr")
+        || lower.contains("_sbs")
+        || lower.contains("vr180")
+        || stem.contains("空间视频")
+}
+
 fn discover_episode_mp4s(lecture_dir: &Path) -> Vec<PathBuf> {
     let video_dir = lecture_dir.join("video");
     let Ok(entries) = fs::read_dir(&video_dir) else {
@@ -473,6 +483,18 @@ fn discover_episode_mp4s(lecture_dir: &Path) -> Vec<PathBuf> {
                     .is_some_and(|stem| !stem.contains("_part") && !stem.starts_with('.'))
         })
         .collect();
+    let standard_2d: Vec<PathBuf> = mp4s
+        .iter()
+        .filter(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|stem| !is_spatial_vr_variant(stem))
+        })
+        .cloned()
+        .collect();
+    if !standard_2d.is_empty() {
+        mp4s = standard_2d;
+    }
     mp4s.sort_by_key(|p| episode_sort_key(p));
     mp4s
 }
@@ -665,7 +687,7 @@ fn parse_desc_markdown(lecture_dir: &Path) -> ParsedDescMeta {
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('#') && !trimmed.starts_with("# ") && !trimmed.contains("##") {
-            // Line of hashtags like `#魔方 #群论 #抽象代数`
+            // Line of hashtags like `#tag1 #tag2 #tag3`
             extract_hashtags(trimmed, &mut meta.tags);
             continue;
         }
@@ -1351,7 +1373,7 @@ pub fn import_lecture_dir(
             "本专题共包含 **{} 集** 完整合成视频与逐幕图文阅读页（点击下方子知识点即可进入任意一集阅读图文长卷并同步定位视频）：\n\n{}\n\n{}",
             mp4s.len(),
             ep_list_md.join("\n"),
-            build_combined_notes(&companion_docs, &desc_meta, true)
+            build_combined_notes(&companion_docs, &desc_meta, !opts.omit_companion_notes)
         );
         let series_hook = desc_meta.summary_hook.clone().unwrap_or_else(|| {
             format!(
@@ -1571,7 +1593,8 @@ pub fn import_lecture_dir(
                 Some(build_combined_notes(&[], &desc_meta, false))
             }
         } else {
-            let combined = build_combined_notes(&companion_docs, &desc_meta, true);
+            let combined =
+                build_combined_notes(&companion_docs, &desc_meta, !opts.omit_companion_notes);
             (!combined.is_empty()).then_some(combined)
         };
 
@@ -1656,6 +1679,7 @@ pub fn import_all_lectures(
             copy_video,
             skip_frames,
             refresh_frames,
+            omit_companion_notes: false,
         };
         let summary = import_lecture_dir(client, Path::new(&info.dir), &opts, &mut known_cols)?;
         if !collections_touched.contains(&summary.collection_id) {

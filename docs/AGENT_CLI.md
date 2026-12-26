@@ -192,6 +192,7 @@ CLI="./bin/crawler-shell"
   --caption "1080p 渲染输出，支持 HTTP 206 Range 秒级拖动" \
   --agent "video-agent" \
   --tags "video,render"
+# 若本地视频已是浏览器可直接播放的 H.264 MP4 且体积较大，可加 --link 采用零拷贝符号链接挂载
 ```
 
 #### (5) 外部溯源链接卡片（`add-link`）
@@ -235,6 +236,7 @@ CLI="./bin/crawler-shell"
 #   --granularity beat|scene    分节粒度：beat（默认，每小节一张定格插图+正文）或 scene（按幕合并）
 #   --copy-video                物理复制/重封装视频到 .local-data/media/（默认采用零拷贝符号链接）
 #   --refresh-frames            强制重新抽取所有幻灯片关键帧 JPG
+#   --omit-companion-notes      不在讲义卡片底部内联拼接配套 .md 全文（适合将长篇手册另行按章节拆为子卡片时使用）
 
 # 批量导入目录下所有已渲染视频项目并自动为 <prefix>-master / <prefix>-ep01..N 建立系列层级关联
 "$CLI" --json lecture import-all "/path/to/lectures"

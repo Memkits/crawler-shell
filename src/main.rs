@@ -275,6 +275,9 @@ enum CardCmd {
         poster: Option<PathBuf>,
         #[arg(long, default_value = "")]
         caption: String,
+        /// Zero-copy symlink an already browser-ready H.264 `.mp4` instead of copying into `.local-data/media/`
+        #[arg(long)]
+        link: bool,
     },
 
     /// Add or upsert a structured Slide Deck card (no HTML needed! Accepts JSON slides + optional synthesized video)
@@ -810,12 +813,19 @@ fn run_cli_blocking(
                 file,
                 poster,
                 caption,
+                link,
             } => {
                 let notes = meta.resolve_notes()?;
                 let prefix = meta.id.clone().unwrap_or_else(|| generate_id("vid"));
-                let ingested = client
-                    .layout()
-                    .ingest_video_file(&file, poster.as_deref(), &prefix)?;
+                let ingested = if link {
+                    client
+                        .layout()
+                        .link_or_ingest_lecture_video(&file, poster.as_deref(), &prefix, false)?
+                } else {
+                    client
+                        .layout()
+                        .ingest_video_file(&file, poster.as_deref(), &prefix)?
+                };
                 let created = client.create_card(CreateCardReq {
                     id: Some(prefix),
                     collection_id: meta.collection,
@@ -1102,6 +1112,7 @@ fn run_cli_blocking(
                 copy_video,
                 skip_frames,
                 refresh_frames,
+                omit_companion_notes,
             } => {
                 let mut known_cols: HashSet<String> = client
                     .list_collections()
@@ -1119,6 +1130,7 @@ fn run_cli_blocking(
                     copy_video,
                     skip_frames,
                     refresh_frames,
+                    omit_companion_notes,
                 };
                 let summary = import_lecture_dir(&client, &dir, &opts, &mut known_cols)?;
                 print_out(as_json, &summary, |s| {
