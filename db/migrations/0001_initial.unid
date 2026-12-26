@@ -1,0 +1,61 @@
+migration m0001_initial {
+  add enum CollectionStatus {
+    Pinned
+    Active
+    Archived
+  }
+  add struct Collection {
+    id: text
+    title: text
+    summary: text
+    topic: text
+    tags: List<text>
+    status: CollectionStatus
+    created_at_ms: int
+    updated_at_ms: int
+  }
+  add enum CardPayload {
+    Note {
+      markdown: text
+    }
+    Image {
+      media_rel_path: text
+      caption: text
+      alt_text: text
+    }
+    Video {
+      media_rel_path: text
+      poster_rel_path: Option<text>
+      caption: text
+    }
+    HtmlFrame {
+      frame_rel_path: text
+      height_px: int
+      summary: text
+    }
+    Link {
+      url: text
+      domain: text
+      excerpt: text
+    }
+  }
+  add struct Card {
+    id: text
+    collection_id: text
+    title: text
+    source_agent: text
+    tags: List<text>
+    pinned: bool
+    payload: CardPayload
+    created_at_ms: int
+    updated_at_ms: int
+  }
+  add table collections: Collection {
+    key id
+  }
+  add table cards: Card {
+    key id
+  }
+  add index collections (status, -updated_at_ms, id)
+  add index cards (collection_id, -created_at_ms, id)
+}

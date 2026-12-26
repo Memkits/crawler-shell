@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <title>Crawler Shell · 多层级知识阅读与 AI 媒介工作台</title>
+  <link href="https://cdn.tiye.me/logo/calcit.png" rel="icon" type="image/png" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <link rel="stylesheet" type="text/css" href="https://cdn.tiye.me/favored-fonts/main-fonts.css" />
+  <style>
+    :root {
+      --bg-app: #f4f5f6;
+      --bg-panel: #fafafa;
+      --bg-card: #ffffff;
+      --bg-subtle: #f4f4f5;
+      --bg-active: #ebebef;
+      --border-hairline: #e4e4e7;
+      --border-control: #d4d4d8;
+      --ink-strong: #18181b;
+      --ink-body: #27272a;
+      --ink-secondary: #52525b;
+      --ink-muted: #71717a;
+      --cta-blue: #2563eb;
+      --cta-blue-hover: #1d4ed8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-app);
+      color: var(--ink-body);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", Inter, Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 7px; }
+    ::-webkit-scrollbar-thumb { background: rgba(113, 113, 122, 0.26); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(113, 113, 122, 0.42); }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::selection { background: rgba(24, 24, 27, 0.12); color: #09090b; }
+
+    /* Anti-jitter scroll containers & subtle fade transitions (zero layout shift) */
+    .stable-scroll {
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+    }
+    .thin-x-scroll {
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+    .thin-x-scroll::-webkit-scrollbar { display: none; }
+
+    @keyframes calmFadeIn {
+      from { opacity: 0.01; }
+      to { opacity: 1; }
+    }
+    .pane-fade-in {
+      animation: calmFadeIn 150ms ease-out;
+    }
+
+    @keyframes skeletonPulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 0.9; }
+    }
+    .skeleton-block {
+      background: #e4e4e7;
+      border-radius: 6px;
+      animation: skeletonPulse 1.4s ease-in-out infinite;
+    }
+
+    /* Explicit 8px-aligned CSS Grid Systems */
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 16px;
+      align-content: start;
+      width: 100%;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    .subdir-grid-2col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .subdir-grid-1col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .prose-rail-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 152px;
+      gap: 16px;
+      align-items: start;
+    }
+    .thumb-16x9 {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      background: #f1f1f4;
+      border-radius: 4px;
+      display: block;
+    }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Neutral Grayscale Markdown & KaTeX Editorial Typography */
+    .md-prose {
+      color: var(--ink-body);
+      font-size: 15px;
+      line-height: 1.85;
+      word-break: break-word;
+    }
+    .md-prose > *:first-child { margin-top: 0 !important; }
+    .md-prose > *:last-child { margin-bottom: 0 !important; }
+    .md-prose h1 {
+      font-size: 19px;
+      font-weight: 650;
+      color: var(--ink-strong);
+      margin: 22px 0 10px;
+      line-height: 1.4;
+    }
+    .md-prose h2 {
+      font-size: 16.5px;
+      font-weight: 650;
+      color: var(--ink-strong);
+      margin: 20px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-hairline);
+      line-height: 1.42;
+    }
+    .md-prose h3 {
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--ink-strong);
+      margin: 16px 0 6px;
+      line-height: 1.45;
+    }
+    .md-prose h4 {
+      font-size: 14px;
+      font-weight: 650;
+      color: var(--ink-secondary);
+      margin: 14px 0 6px;
+    }
+    .md-prose p { margin: 8px 0; }
+    .md-prose ul, .md-prose ol { margin: 8px 0 12px; padding-left: 20px; }
+    .md-prose li { margin: 4px 0; }
+    .md-prose li > p { margin: 3px 0; }
+    .md-prose strong { color: var(--ink-strong); font-weight: 600; }
+    .md-prose em { color: var(--ink-secondary); }
+    .md-prose a {
+      color: #3f3f46;
+      text-decoration: underline;
+      text-decoration-color: #a1a1aa;
+      text-underline-offset: 3px;
+    }
+    .md-prose a:hover { color: #09090b; text-decoration-color: #18181b; }
+    .md-prose hr { border: 0; border-top: 1px solid var(--border-hairline); margin: 16px 0; }
+    .md-prose blockquote {
+      margin: 12px 0;
+      padding: 8px 14px;
+      border-left: 3px solid #d4d4d8;
+      background: var(--bg-panel);
+      border-radius: 0 6px 6px 0;
+      color: var(--ink-secondary);
+      font-size: 14px;
+    }
+    .md-prose code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.87em;
+      padding: 1.5px 5px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-strong);
+    }
+    .md-prose pre {
+      margin: 12px 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      overflow-x: auto;
+      line-height: 1.6;
+    }
+    .md-prose pre code {
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ink-strong);
+      font-size: 12.8px;
+    }
+    .md-prose table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 13.2px;
+      background: #ffffff;
+      border: 1px solid var(--border-hairline);
+    }
+    .md-prose th, .md-prose td {
+      border: 1px solid var(--border-hairline);
+      padding: 7px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .md-prose th {
+      background: var(--bg-panel);
+      color: var(--ink-strong);
+      font-weight: 600;
+    }
+    .md-prose tr:nth-child(even) td {
+      background: #fcfcfd;
+    }
+    .md-prose .md-math-block {
+      margin: 12px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hairline);
+      overflow-x: auto;
+    }
+    .md-prose .katex { color: var(--ink-strong); font-size: 1.03em; }
+    .md-prose .katex-display { margin: 0.25em 0; overflow-x: auto; overflow-y: hidden; }
+
+    .md-prose-compact { font-size: 13.5px; line-height: 1.66; color: var(--ink-secondary); }
+    .md-prose-compact p { margin: 4px 0; }
+    .md-prose-compact ul, .md-prose-compact ol { margin: 4px 0; padding-left: 18px; }
+    .md-prose-compact li { margin: 2px 0; }
+
+    /* Subtle neutral flash when Option+Clicking a block */
+    @keyframes aiFlashPulse {
+      0% { outline: 1.5px solid #52525b; background-color: rgba(24, 24, 27, 0.06); }
+      100% { outline: 1.5px solid transparent; background-color: transparent; }
+    }
+    .ai-flash-target {
+      border-radius: 4px;
+      animation: aiFlashPulse 0.7s ease-out;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app"></div>
+  <script type="module" src="./main.mjs"></script>
+</body>
+
+</html>

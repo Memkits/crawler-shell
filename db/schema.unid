@@ -1,0 +1,88 @@
+enum CollectionStatus {
+  Pinned
+  Active
+  Archived
+}
+
+struct Collection {
+  id: text
+  title: text
+  summary: text
+  topic: text
+  tags: List<text>
+  status: CollectionStatus
+  created_at_ms: int
+  updated_at_ms: int
+}
+
+struct SlideItem {
+  title: text
+  subtitle: text = ""
+  bullets: List<text> = []
+  callout: text = ""
+  narration: text = ""
+  image_rel_path: Option<text> = None
+  start_sec: Option<float> = None
+}
+
+enum CardPayload {
+  Note {
+    markdown: text
+  }
+  Image {
+    media_rel_path: text
+    caption: text
+    alt_text: text
+  }
+  Video {
+    media_rel_path: text
+    poster_rel_path: Option<text>
+    caption: text
+  }
+  HtmlFrame {
+    frame_rel_path: text
+    height_px: int
+    summary: text
+  }
+  Link {
+    url: text
+    domain: text
+    excerpt: text
+  }
+  Deck {
+    slides: List<SlideItem>
+    video_rel_path: Option<text> = None
+    poster_rel_path: Option<text> = None
+  }
+}
+
+struct Card {
+  id: text
+  collection_id: text
+  title: text
+  source_agent: text
+  tags: List<text>
+  pinned: bool
+  payload: CardPayload
+  created_at_ms: int
+  updated_at_ms: int
+  parent_id: Option<text> = None
+  related_ids: List<text> = []
+  question: text = ""
+  notes: text = ""
+  sort_order: int = 0
+}
+
+table collections: Collection {
+  key id
+}
+
+table cards: Card {
+  key id
+}
+
+create index collections (status, -updated_at_ms, id)
+
+create index cards (collection_id, -created_at_ms, id)
+
+create index cards (collection_id, parent_id, sort_order, id)

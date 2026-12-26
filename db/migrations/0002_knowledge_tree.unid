@@ -1,0 +1,9 @@
+migration m0002_knowledge_tree {
+  parent m0001_initial
+  add field Card.parent_id: Option<text> = None
+  add field Card.related_ids: List<text> = []
+  add field Card.question: text = ""
+  add field Card.notes: text = ""
+  add field Card.sort_order: int = 0
+  add index cards (collection_id, parent_id, sort_order, id)
+}

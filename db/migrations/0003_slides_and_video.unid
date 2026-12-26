@@ -1,0 +1,13 @@
+migration m0003_slides_and_video {
+  parent m0002_knowledge_tree
+  add struct SlideItem {
+    title: text
+    subtitle: text = ""
+    bullets: List<text> = []
+    callout: text = ""
+    narration: text = ""
+    image_rel_path: Option<text> = None
+    start_sec: Option<float> = None
+  }
+  add variant CardPayload::Deck {slides: List<SlideItem>, video_rel_path: Option<text> = None, poster_rel_path: Option<text> = None}
+}
