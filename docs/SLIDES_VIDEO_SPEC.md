@@ -13,20 +13,20 @@
    CLI="./bin/crawler-shell"
 
    "$CLI" --json card add-deck \
-     --collection "math-fourier-world" \
-     --id "math-fourier-deck" \
-     --parent "math-fourier-root" \
+     --collection "topic-slug" \
+     --id "topic-deck-v1" \
+     --parent "topic-root-stage" \
      --order 5 \
-     --title "4 步走通频域世界：从傅里叶级数到连续变换" \
-     --question "周期级数是如何一步步演化为连续傅里叶变换的？" \
+     --title "4 步走通核心机制：从直观模型到工程落地" \
+     --question "底层结构是如何一步步演化为完整架构方案的？" \
      --slides-file "/tmp/deck.json" \
      --notes "补充推导或阅读提示..." \
      --agent "lecture-agent" \
-     --tags "slides,video,fourier"
+     --tags "slides,video"
    ```
 2. **阶段 2（合成视频完成后原地挂载）**：根据同一份 `deck.json` 的画面脚本与 `narration` 旁白合成视频（如 `/tmp/lecture.mp4`），调用 `card attach-video` 挂载到同一张卡片 ID 上（SSE 自动推送刷新网页，切换为「视频 + 幻灯片联动」同屏视图）：
    ```bash
-   "$CLI" --json card attach-video "math-fourier-deck" \
+   "$CLI" --json card attach-video "topic-deck-v1" \
      --file "/tmp/lecture.mp4"
    ```
 
@@ -34,28 +34,28 @@
 
 ```bash
 "$CLI" --json card add-deck \
-  --collection "math-fourier-world" \
-  --id "math-fourier-deck" \
-  --parent "math-fourier-root" \
-  --title "4 步走通频域世界" \
+  --collection "topic-slug" \
+  --id "topic-deck-v1" \
+  --parent "topic-root-stage" \
+  --title "4 步走通核心机制" \
   --slides-file "/tmp/deck.json" \
   --video "/tmp/lecture.mp4"
 ```
 
 ### 方式 C：纯独立视频卡片（无幻灯片，仅视频 + 笔记）
 
-当任务直接产出一段独立渲染动画、录屏或讲解短片时，使用 `card add-video`：
+当任务直接产出一段独立渲染动画、录屏或讲解短片时，使用 `card add-video`（大体积本地 H.264 `.mp4` 可加 `--link` 零拷贝软链挂载）：
 
 ```bash
 "$CLI" --json card add-video \
-  --collection "math-fourier-world" \
-  --id "epicycle-render-clip" \
-  --parent "math-fourier-root" \
-  --title "高阶方波吉布斯过冲现象渲染短片" \
-  --question "为什么谐波加到 100 项，方波跳变点附近依然有 9% 的尖角过冲？" \
-  --file "/tmp/gibbs.mp4" \
-  --caption "N = 1 → 99 奇次谐波逐帧演化录制" \
-  --notes "详细数学解释..." \
+  --collection "topic-slug" \
+  --id "render-clip-v1" \
+  --parent "topic-root-stage" \
+  --title "高采样离线渲染演示短片" \
+  --question "核心算法在极端参数下的表现如何？" \
+  --file "/tmp/showcase.mp4" \
+  --caption "逐帧演化录制" \
+  --notes "详细机制说明..." \
   --agent "video-agent"
 ```
 
@@ -69,14 +69,14 @@
 {
   "slides": [
     {
-      "title": "第 1 步：把周期信号看作旋转圆周之和",
-      "subtitle": "Fourier Series · 离散谐波分解",
+      "title": "第 1 步：建立核心概念的直观心智模型",
+      "subtitle": "Act 01 · 核心抽象拆解",
       "bullets": [
         "第一条核心论点（建议每页 2~4 条，简洁有力）",
         "第二条核心论点",
         "第三条核心论点"
       ],
-      "callout": "f(t) = Σ c_n · e^(i · n ω₀ t)",
+      "callout": "y(t) = A · exp(-k · t)",
       "narration": "本页对应的口播旁白讲稿（同时可直接喂给 TTS 语音合成管线生成视频配音）。",
       "image_file": "/tmp/optional-slide-figure.png",
       "start_sec": 0.0
@@ -131,7 +131,7 @@ CLI="./bin/crawler-shell"
 
 ### 自动化处理细节
 
-1. **零拷贝视频挂载（默认符号链接）**：默认将高清 1080p `.mp4`（自动跳过 `*_part*.mp4` 分P切片）以 Unix 符号链接挂载至 `.local-data/media/<id>-lecture.mp4`，不占用额外数 GB 磁盘空间，同时完整支持 `/local-media/*` HTTP `206 Range` 流式拖动；若需物理拷贝/重封装可加 `--copy-video`。
+1. **零拷贝视频挂载（默认符号链接）**：默认将高清 1080p `.mp4`（自动跳过 `*_part*.mp4` 分P切片，并在同目录存在标准 2D 成片时自动过滤 `*_180_LR` / `*_3D_LR` / `VR180` 等双目立体导出变体）以 Unix 符号链接挂载至 `.local-data/media/<id>-lecture.mp4`，不占用额外数 GB 磁盘空间，同时完整支持 `/local-media/*` HTTP `206 Range` 流式拖动；若需物理拷贝/重封装可加 `--copy-video`。若长篇配套讲义已另行按章节拆分为子卡片，可加 `--omit-companion-notes` 避免在讲义卡片底部重复拼接全文。
 2. **并行抽取高清幻灯片插图**：根据 `tl*.json`（或 `script.json` + `.srt` 单调对齐时间轴）定位每个分镜动画定格时刻，8 线程并发调用 `ffmpeg` 抽取 `1280x720` 高清 `.jpg` 幻灯片插图缓存在 `.local-data/media/`（重复导入自动命中缓存，加 `--refresh-frames` 可强制重抽）。
 3. **三种阅读/观看视图自由切换（默认「精读伴图」）**：
    - **精读伴图（默认）**：视频播放器默认折叠不占地，正文按「幕」聚合标题并在右侧对齐 `152px` 固定 `16:9` 缩略图轨（点击小图可原位放大），点击任意小节 `播放 MM:SS` 自动展开播放器并跳转对应时间点，底部完整渲染 Markdown + KaTeX 配套讲义与参考文献。

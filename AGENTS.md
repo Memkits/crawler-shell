@@ -44,7 +44,7 @@ CLI="./bin/crawler-shell"
 # 1. 查看现有集合与知识脉络树，优先挂载到已有节点下继续深挖
 "$CLI" --json status
 "$CLI" --json collection list
-"$CLI" card tree --collection "math-fourier-world"
+"$CLI" card tree --collection "topic-slug"
 
 # 2. 如需开辟新专题，创建带稳定 --id 的集合（同 ID 重复调用为幂等更新）
 "$CLI" --json collection create \
