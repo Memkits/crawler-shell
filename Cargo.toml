@@ -1,0 +1,17 @@
+[package]
+name = "crawler-shell"
+version = "0.1.0"
+edition = "2024"
+description = "Local AI-curated artifact & knowledge collection hub powered by UnionID and Calcit/Respo"
+license = "MIT"
+
+[dependencies]
+axum = { version = "0.8", features = ["macros"] }
+clap = { version = "4.5", features = ["derive", "env"] }
+futures-core = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+unionid = "0.14.0"

@@ -1,0 +1,21 @@
+{
+  "name": "crawler-shell-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "compile": "caps --strict --ci && calcit calcit.cirru js",
+    "dev": "vite --port 3000",
+    "release": "yarn compile && vite build --base=\"${VITE_BASE_URL:-./}\""
+  },
+  "devDependencies": {
+    "bottom-tip": "^0.1.5",
+    "vite": "^8.3.1"
+  },
+  "packageManager": "yarn@4.18.0",
+  "dependencies": {
+    "dompurify": "^3.5.2",
+    "katex": "^0.19.2",
+    "marked": "^18.4.4"
+  }
+}

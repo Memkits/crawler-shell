@@ -1,0 +1,7 @@
+from cards
+filter match payload {
+  HtmlFrame {..} => true
+  _ => false
+}
+sort {-created_at_ms, id}
+take 50

@@ -1,0 +1,3 @@
+from collections
+sort {-updated_at_ms, id}
+take 100

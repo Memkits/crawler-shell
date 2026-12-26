@@ -1,0 +1,22 @@
+from cards
+select {
+  id
+  collection_id
+  parent_id
+  sort_order
+  title
+  question
+  kind = match payload {
+    Note {..} => "note"
+    Image {..} => "image"
+    Video {..} => "video"
+    HtmlFrame {..} => "frame"
+    Link {..} => "link"
+    Deck {..} => "deck"
+  }
+  source_agent
+  pinned
+  created_at_ms
+}
+sort {sort_order, -created_at_ms, id}
+take 100
