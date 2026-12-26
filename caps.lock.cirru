@@ -25,8 +25,8 @@
       :reference |0.20.25
       :repository |Respo/respo.calcit
       :dependencies $ {} $ |calcit-lang/js-ffi |0.2.55
-    |calcit-lang/js-ffi $ {} (:commit |1923a2f853579ddaeb87caa48cbf71a2c8406b3f)
+    |calcit-lang/js-ffi $ {} (:commit |0d459b3c1fca29f9dac75a39dd4ef72b402eca06)
       :ref-kind :tag
-      :reference |0.2.55
+      :reference |0.2.56
       :repository |calcit-lang/js-ffi
       :dependencies $ {}

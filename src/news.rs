@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use clap::Subcommand;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::client::BackendClient;
 use crate::model::{
     CardDto, CollectionDto, CreateCardReq, CreateCollectionReq, RelatedMatchDto,
 };
-use crate::store::sanitize_slug;
+use crate::store::{generate_id, sanitize_slug};
 
 #[derive(Debug, Subcommand)]
 pub enum NewsCmd {
@@ -98,6 +98,13 @@ pub enum NewsCmd {
         /// Maximum number of matches to return
         #[arg(long, default_value_t = 20)]
         limit: usize,
+    },
+
+    /// Batch-import one or more daily news briefings (channels, date digests, items, and nested focal deep-dives) from a single JSON file
+    Import {
+        /// Path to JSON file containing a briefing object, array of briefings, or `{"briefings": [...]}`
+        #[arg(long)]
+        file: PathBuf,
     },
 }
 
@@ -493,4 +500,313 @@ pub fn search_news_and_graph(
     limit: usize,
 ) -> Result<Vec<RelatedMatchDto>, String> {
     client.search_cards(query, channel, news_only, date, limit)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewsChannelSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default = "default_general_topic")]
+    pub topic: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+fn default_general_topic() -> String {
+    "general".to_owned()
+}
+
+fn default_news_agent() -> String {
+    "news-agent".to_owned()
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewsExpansionSpec {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub point: String,
+    pub takeaway: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub markdown: Option<String>,
+    #[serde(default)]
+    pub related: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewsItemSpec {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub title: String,
+    pub takeaway: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub markdown: Option<String>,
+    #[serde(default)]
+    pub related: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub order: Option<i64>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub expansions: Vec<NewsExpansionSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewsBriefingSpec {
+    #[serde(default)]
+    pub channel: Option<NewsChannelSpec>,
+    #[serde(default)]
+    pub channel_id: Option<String>,
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default)]
+    pub digest_title: Option<String>,
+    #[serde(default)]
+    pub digest_summary: Option<String>,
+    #[serde(default)]
+    pub digest_markdown: Option<String>,
+    #[serde(default = "default_news_agent")]
+    pub agent: String,
+    #[serde(default)]
+    pub items: Vec<NewsItemSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum NewsBatchFileSpec {
+    Wrapped { briefings: Vec<NewsBriefingSpec> },
+    Array(Vec<NewsBriefingSpec>),
+    Single(NewsBriefingSpec),
+}
+
+impl NewsBatchFileSpec {
+    pub fn into_vec(self) -> Vec<NewsBriefingSpec> {
+        match self {
+            Self::Single(b) => vec![b],
+            Self::Array(v) => v,
+            Self::Wrapped { briefings } => briefings,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct NewsImportReportDto {
+    pub briefings_processed: usize,
+    pub channels_upserted: usize,
+    pub digests_upserted: usize,
+    pub items_upserted: usize,
+    pub expansions_upserted: usize,
+    pub touched_channels: Vec<String>,
+}
+
+pub fn import_news_batch_file(
+    client: &BackendClient,
+    file: &std::path::Path,
+) -> Result<NewsImportReportDto, String> {
+    let raw = fs::read_to_string(file)
+        .map_err(|e| format!("failed reading briefing JSON {}: {e}", file.display()))?;
+    let parsed: NewsBatchFileSpec = serde_json::from_str(&raw)
+        .map_err(|e| format!("invalid news briefing JSON {}: {e}", file.display()))?;
+    let briefings = parsed.into_vec();
+
+    let mut channels_upserted = 0usize;
+    let mut digests_upserted = 0usize;
+    let mut items_upserted = 0usize;
+    let mut expansions_upserted = 0usize;
+    let mut touched_channels: Vec<String> = Vec::new();
+
+    for b in &briefings {
+        let ch_id = if let Some(ch_spec) = &b.channel {
+            let created = register_news_channel(
+                client,
+                ch_spec.id.clone(),
+                ch_spec.title.clone(),
+                ch_spec.topic.clone(),
+                ch_spec.summary.clone(),
+                ch_spec.tags.clone(),
+                ch_spec.pinned,
+            )?;
+            channels_upserted += 1;
+            created.id
+        } else if let Some(cid) = b.channel_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            sanitize_slug(cid)
+        } else {
+            return Err("each briefing entry requires either `channel: {id, title, ...}` or `channel_id`".into());
+        };
+
+        if !touched_channels.contains(&ch_id) {
+            touched_channels.push(ch_id.clone());
+        }
+
+        let dk = normalize_date_key(b.date.as_deref())?;
+        let digest = if b.digest_title.is_some() || b.digest_summary.is_some() {
+            let cols = client.list_collections()?;
+            let ch_meta = cols
+                .into_iter()
+                .find(|c| c.id == ch_id)
+                .ok_or_else(|| format!("news channel '{ch_id}' not found"))?;
+            let digest_id = date_digest_card_id(&ch_id, &dk);
+            let d_title = b
+                .digest_title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{dk} · {}", ch_meta.title));
+            let d_sum = b
+                .digest_summary
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{dk} · {} 每日简报", ch_meta.title));
+            let d_md = b
+                .digest_markdown
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| d_sum.clone());
+            client.create_card(CreateCardReq {
+                id: Some(digest_id),
+                collection_id: ch_id.clone(),
+                parent_id: None,
+                related_ids: Vec::new(),
+                question: Some(d_sum),
+                notes: None,
+                sort_order: Some(date_sort_order(&dk)),
+                date_key: Some(dk.clone()),
+                source_url: None,
+                title: d_title,
+                source_agent: Some(b.agent.clone()),
+                tags: vec!["daily-digest".into()],
+                pinned: false,
+                kind: "note".into(),
+                markdown: Some(d_md),
+                media_rel_path: None,
+                poster_rel_path: None,
+                caption: None,
+                alt_text: None,
+                frame_rel_path: None,
+                inline_html: None,
+                height_px: None,
+                summary: None,
+                link_url: None,
+                domain: None,
+                excerpt: None,
+                slides: None,
+            })?
+        } else {
+            ensure_date_digest(client, &ch_id, &dk, &b.agent)?
+        };
+        digests_upserted += 1;
+
+        for (idx, item) in b.items.iter().enumerate() {
+            let item_id = item
+                .id
+                .as_deref()
+                .map(sanitize_slug)
+                .unwrap_or_else(|| generate_id(&format!("{ch_id}-{}", dk.replace('-', ""))));
+            let body = item
+                .markdown
+                .clone()
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| item.takeaway.clone());
+            let created_item = client.create_card(CreateCardReq {
+                id: Some(item_id),
+                collection_id: ch_id.clone(),
+                parent_id: Some(digest.id.clone()),
+                related_ids: item.related.clone(),
+                question: Some(item.takeaway.clone()),
+                notes: None,
+                sort_order: Some(item.order.unwrap_or(((idx + 1) as i64) * 10)),
+                date_key: Some(dk.clone()),
+                source_url: item.url.clone(),
+                title: item.title.clone(),
+                source_agent: Some(b.agent.clone()),
+                tags: item.tags.clone(),
+                pinned: item.pinned,
+                kind: "note".into(),
+                markdown: Some(body),
+                media_rel_path: None,
+                poster_rel_path: None,
+                caption: None,
+                alt_text: None,
+                frame_rel_path: None,
+                inline_html: None,
+                height_px: None,
+                summary: None,
+                link_url: None,
+                domain: None,
+                excerpt: None,
+                slides: None,
+            })?;
+            items_upserted += 1;
+
+            for (e_idx, exp) in item.expansions.iter().enumerate() {
+                let exp_id = exp
+                    .id
+                    .as_deref()
+                    .map(sanitize_slug)
+                    .unwrap_or_else(|| generate_id(&format!("{}-pt", created_item.id)));
+                let exp_body = exp
+                    .markdown
+                    .clone()
+                    .filter(|m| !m.trim().is_empty())
+                    .unwrap_or_else(|| exp.takeaway.clone());
+                client.create_card(CreateCardReq {
+                    id: Some(exp_id),
+                    collection_id: ch_id.clone(),
+                    parent_id: Some(created_item.id.clone()),
+                    related_ids: exp.related.clone(),
+                    question: Some(exp.takeaway.clone()),
+                    notes: None,
+                    sort_order: Some(exp.order.unwrap_or(((e_idx + 1) as i64) * 10)),
+                    date_key: Some(dk.clone()),
+                    source_url: exp.url.clone(),
+                    title: exp.point.clone(),
+                    source_agent: Some(b.agent.clone()),
+                    tags: exp.tags.clone(),
+                    pinned: false,
+                    kind: "note".into(),
+                    markdown: Some(exp_body),
+                    media_rel_path: None,
+                    poster_rel_path: None,
+                    caption: None,
+                    alt_text: None,
+                    frame_rel_path: None,
+                    inline_html: None,
+                    height_px: None,
+                    summary: None,
+                    link_url: None,
+                    domain: None,
+                    excerpt: None,
+                    slides: None,
+                })?;
+                expansions_upserted += 1;
+            }
+        }
+    }
+
+    Ok(NewsImportReportDto {
+        briefings_processed: briefings.len(),
+        channels_upserted,
+        digests_upserted,
+        items_upserted,
+        expansions_upserted,
+        touched_channels,
+    })
 }

@@ -164,6 +164,33 @@
       text-underline-offset: 3px;
     }
     .md-prose a:hover { color: #09090b; text-decoration-color: #18181b; }
+    .md-prose a.internal-card-link {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 2px;
+      padding: 0 6px;
+      margin: 0 1px;
+      border-radius: 5px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-strong);
+      font-size: 0.93em;
+      font-weight: 560;
+      text-decoration: none;
+      transition: background-color 120ms ease, border-color 120ms ease;
+      cursor: pointer;
+    }
+    .md-prose a.internal-card-link::after {
+      content: "→";
+      font-size: 0.85em;
+      color: var(--ink-muted);
+      margin-left: 2px;
+    }
+    .md-prose a.internal-card-link:hover {
+      background: var(--bg-active);
+      border-color: var(--border-control);
+      color: #09090b;
+    }
     .md-prose hr { border: 0; border-top: 1px solid var(--border-hairline); margin: 16px 0; }
     .md-prose blockquote {
       margin: 12px 0;

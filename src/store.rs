@@ -723,6 +723,14 @@ impl Store {
             .map(|c| c.id.clone())
             .collect();
         let news_channels = news_col_ids.len() as i64;
+        let news_digest_root_ids: std::collections::HashSet<String> = card_rows
+            .iter()
+            .filter(|c| {
+                news_col_ids.contains(&c.collection_id)
+                    && c.parent_id.as_deref().is_none_or(|p| p.trim().is_empty())
+            })
+            .map(|c| c.id.clone())
+            .collect();
 
         let mut col_counts: HashMap<String, i64> = HashMap::new();
         let mut col_roots: HashMap<String, i64> = HashMap::new();
@@ -738,19 +746,17 @@ impl Store {
 
         for card in &card_rows {
             *col_counts.entry(card.collection_id.clone()).or_insert(0) += 1;
-            let is_child = match card.parent_id.as_deref() {
+            match card.parent_id.as_deref() {
                 Some(pid) if !pid.trim().is_empty() => {
                     *child_counts.entry(pid.to_owned()).or_insert(0) += 1;
-                    true
+                    if news_digest_root_ids.contains(pid) {
+                        news_items += 1;
+                    }
                 }
                 _ => {
                     root_cards += 1;
                     *col_roots.entry(card.collection_id.clone()).or_insert(0) += 1;
-                    false
                 }
-            };
-            if news_col_ids.contains(&card.collection_id) && is_child {
-                news_items += 1;
             }
             match &card.payload {
                 CardPayload::Note { .. } => note_cards += 1,
