@@ -293,6 +293,52 @@ CLI="./bin/crawler-shell"
   --markdown-file "/tmp/point-synthesis.md" \
   --related "another-related-card-id" \
   --tags "compiler,abi"
+
+# 6. 单文件声明式批量导入（一次性幂等写入频道、日期导语、多条简讯及其嵌套焦点子卡）
+"$CLI" --json news import --file "/tmp/daily-briefing.json"
+```
+
+`news import --file` 支持单个简报对象、`[...]` 数组或 `{"briefings": [...]}` 包装格式，结构如下（正文 `markdown` 中可直接书写 `[《关联卡片》](card:<card-id>)` 内联双向跳转链接）：
+
+```json
+{
+  "briefings": [
+    {
+      "channel": {
+        "id": "news-pl",
+        "title": "编程语言与运行时简报",
+        "topic": "programming-languages",
+        "summary": "每日追踪关键版本与编译器进展",
+        "tags": ["compiler", "runtime"],
+        "pinned": true
+      },
+      "date": "2026-12-27",
+      "digest_summary": "今日核心看点概览",
+      "agent": "daily-news-agent",
+      "items": [
+        {
+          "id": "news-pl-20261227-topic1",
+          "title": "简明新闻标题",
+          "takeaway": "1~2 句精炼核心看点",
+          "url": "https://example.com/announcement",
+          "tags": ["compiler", "async"],
+          "related": ["existing-topic-card-id"],
+          "markdown": "- 背景拆解，并支持内联卡片跳转 `[《关联专题》](card:existing-topic-card-id)`。",
+          "expansions": [
+            {
+              "id": "news-pl-20261227-topic1-point1",
+              "point": "焦点深挖：关键概念的底层机制",
+              "takeaway": "针对该焦点的浓缩结论",
+              "tags": ["compiler", "abi"],
+              "related": ["another-related-card-id"],
+              "markdown": "围绕该焦点二次联网检索整理的结构化说明..."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
 ```
 
 ### 3.6 读取用户在网页上划词 / 点击锁定的当前靶点（`focus`）

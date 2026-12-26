@@ -6,8 +6,15 @@ import DOMPurify from "dompurify";
 const renderer = new marked.Renderer();
 renderer.link = function ({ href, title, tokens }) {
   const text = this.parser.parseInline(tokens);
-  const safeHref = href || "#";
+  const safeHref = (href || "#").trim();
   const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+  const cardMatch =
+    /^card:([A-Za-z0-9_.:-]+)$/i.exec(safeHref) ||
+    /^#card=([A-Za-z0-9_.:-]+)$/i.exec(safeHref);
+  if (cardMatch) {
+    const cid = cardMatch[1];
+    return `<a href="#card=${escapeHtml(cid)}" data-nav-card="${escapeHtml(cid)}" class="internal-card-link"${titleAttr}>${text}</a>`;
+  }
   const isExternal = /^https?:\/\//i.test(safeHref);
   const targetAttr = isExternal ? ' target="_blank" rel="noopener noreferrer"' : "";
   return `<a href="${escapeHtml(safeHref)}"${titleAttr}${targetAttr}>${text}</a>`;
@@ -82,7 +89,7 @@ export function renderMarkdownHtml(rawInput) {
   // 5. Parse Markdown & sanitize untrusted HTML while math is still placeholder tokens
   let parsed = marked.parse(working);
   let cleanHtml = DOMPurify.sanitize(parsed, {
-    ADD_ATTR: ["target", "rel"],
+    ADD_ATTR: ["target", "rel", "data-nav-card"],
   });
 
   // 6. Restore trusted KaTeX output (preserves SVG braces/radicals & inline alignment styles)
@@ -310,4 +317,113 @@ export function seekVideoDeferred(domId, seconds, play, scrollIntoView) {
     }
   };
   requestAnimationFrame(() => attempt(4));
+}
+
+export function readUrlRouteHash() {
+  try {
+    const raw = (window.location.hash || "").replace(/^#/, "").trim();
+    if (!raw) return { hasRoute: false, col: "", trailCsv: "" };
+    const params = new URLSearchParams(raw);
+    const col = (params.get("col") || "").trim();
+    const trail = (params.get("trail") || "").trim();
+    const singleCard = (params.get("card") || "").trim();
+    const trailCsv = trail || singleCard;
+    if (!col && !trailCsv) return { hasRoute: false, col: "", trailCsv: "" };
+    return { hasRoute: true, col, trailCsv };
+  } catch (_e) {
+    return { hasRoute: false, col: "", trailCsv: "" };
+  }
+}
+
+export function writeUrlRouteHash(col, trailCsv) {
+  try {
+    const cleanCol = typeof col === "string" ? col.trim() : "";
+    const cleanTrail = typeof trailCsv === "string" ? trailCsv.trim() : "";
+    const params = new URLSearchParams();
+    if (cleanCol && cleanCol !== "all") {
+      params.set("col", cleanCol);
+    }
+    if (cleanTrail) {
+      params.set("trail", cleanTrail);
+    }
+    const qs = params.toString();
+    const nextHash = qs ? `#${qs}` : "";
+    const curHash = window.location.hash || "";
+    if (nextHash !== curHash) {
+      const base = window.location.pathname + window.location.search;
+      window.history.replaceState(null, "", base + nextHash);
+    }
+  } catch (_e) {}
+}
+
+export function installNavigationAndShortcuts(
+  onNavigateCard,
+  onEscape,
+  onHashRouteChange,
+  searchInputId
+) {
+  document.addEventListener("click", (ev) => {
+    if (ev.defaultPrevented || ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey) {
+      return;
+    }
+    const target = ev.target;
+    if (!target || typeof target.closest !== "function") return;
+    const link = target.closest("a[data-nav-card]");
+    if (!link) return;
+    const cardId = (link.dataset.navCard || "").trim();
+    if (!cardId) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    const paneEl = link.closest("[data-pane-depth]");
+    const rawDepth =
+      paneEl && paneEl.dataset.paneDepth !== undefined
+        ? Number(paneEl.dataset.paneDepth)
+        : -1;
+    const paneDepth = Number.isFinite(rawDepth) ? rawDepth : -1;
+    const newsOriginEl = link.closest("[data-news-origin]");
+    const originCardId =
+      (newsOriginEl && newsOriginEl.dataset.newsOrigin) ? newsOriginEl.dataset.newsOrigin.trim() : "";
+
+    if (typeof onNavigateCard === "function") {
+      onNavigateCard(cardId, paneDepth, originCardId);
+    }
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if (ev.defaultPrevented || ev.isComposing) return;
+    const el = ev.target;
+    const tag = el && el.tagName ? el.tagName.toUpperCase() : "";
+    const editable =
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      Boolean(el && el.isContentEditable);
+
+    if (ev.key === "/" && !editable && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      const input = document.getElementById(searchInputId || "cs-global-search");
+      if (input && typeof input.focus === "function") {
+        ev.preventDefault();
+        input.focus();
+        if (typeof input.select === "function") input.select();
+      }
+      return;
+    }
+
+    if (ev.key === "Escape") {
+      if (editable) {
+        if (el && typeof el.blur === "function") el.blur();
+        return;
+      }
+      if (typeof onEscape === "function") {
+        onEscape();
+      }
+    }
+  });
+
+  window.addEventListener("hashchange", () => {
+    if (typeof onHashRouteChange !== "function") return;
+    const r = readUrlRouteHash();
+    onHashRouteChange(r.hasRoute ? r.col : "all", r.trailCsv || "");
+  });
 }

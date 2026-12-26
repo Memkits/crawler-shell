@@ -88,9 +88,14 @@ CLI="./bin/crawler-shell"
   --markdown-file "/tmp/point1-notes.md" \
   --related "related-card-id"
 
-# 5. Query associative graph (explicit links + focal sub-cards + shared-tag resonances)
+# 5. Or batch-import full daily briefings (channel + date digest + items + nested expansions) from one JSON file
+"$CLI" --json news import --file "/tmp/daily-briefing.json"
+
+# 6. Query associative graph (explicit links + focal sub-cards + shared-tag resonances)
 "$CLI" --json card related "news-pl-20261227-story1"
 ```
+
+- **Inline Card Wiki-Links in Markdown**: Inside any card or news item Markdown body, write `[《Target Title》](card:<target-card-id>)` to render a clickable chip that opens `<target-card-id>` directly in the adjacent reading column (or side-by-side with the news item from the Daily News Feed).
 
 ### Adding Multimodal Cards
 

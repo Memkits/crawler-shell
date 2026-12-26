@@ -108,6 +108,9 @@ CLI="./bin/crawler-shell"
   --takeaway "针对该焦点的提炼结论" \
   --markdown-file "/tmp/point-search.md" \
   --related "topic-deep-child"
+
+# 也可将整个频道当日简报与嵌套焦点子卡写入单个 JSON，一条命令幂等批量导入：
+"$CLI" --json news import --file "/tmp/daily-briefing.json"
 ```
 
 ---
@@ -118,7 +121,7 @@ CLI="./bin/crawler-shell"
 
 ### 2.1 技术栈概览
 
-- **前端（`calcit.cirru`）**：Calcit `0.80.5` + Respo（`respo.calcit`、`respo-ui.calcit`、`reel.calcit`、`js-ffi`）+ Vite `8.x` HMR。
+- **前端（`calcit.cirru`）**：Calcit `0.80.6` + Respo（`respo.calcit`、`respo-ui.calcit`、`reel.calcit`、`js-ffi`）+ Vite `8.x` HMR。
   - Keyed 列表渲染（`respo.core/list->`）保证新增数据刷新时不重置已挂载 `<iframe>` 与 `<video>` 内部状态。
   - 实时同步位于 `app.api/subscribe-live-events!`（SSE `/api/events`）与 `app.api/check-revision!`（2s `/api/revision` 版本比对）。
 - **数据库（`db/`）**：声明式 **UnionID**（`0.14.0` / `redb`）代数数据类型 Schema（`CollectionStatus`、`Collection`、`CardPayload`、`Card`）。

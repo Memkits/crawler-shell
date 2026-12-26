@@ -22,8 +22,9 @@ use crate::model::{
 };
 use crate::news::{
     NewsChannelCmd, NewsCmd, NewsDigestCmd, NewsItemCmd, date_digest_card_id, date_sort_order,
-    ensure_date_digest, list_news_channels, list_news_digests, list_news_items,
-    normalize_date_key, register_news_channel, resolve_optional_markdown, search_news_and_graph,
+    ensure_date_digest, import_news_batch_file, list_news_channels, list_news_digests,
+    list_news_items, normalize_date_key, register_news_channel, resolve_optional_markdown,
+    search_news_and_graph,
 };
 use crate::store::{DataLayout, Store, generate_id, sanitize_slug};
 
@@ -1597,6 +1598,21 @@ fn run_cli_blocking(
                             );
                         }
                     }
+                });
+            }
+
+            NewsCmd::Import { file } => {
+                let report = import_news_batch_file(&client, &file)?;
+                print_out(as_json, &report, |r| {
+                    println!(
+                        "Imported {} briefing(s): {} channels, {} digests, {} news items, {} focal deep-dives [channels: {}]",
+                        r.briefings_processed,
+                        r.channels_upserted,
+                        r.digests_upserted,
+                        r.items_upserted,
+                        r.expansions_upserted,
+                        r.touched_channels.join(", ")
+                    );
                 });
             }
         },
