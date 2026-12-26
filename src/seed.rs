@@ -8,6 +8,7 @@ pub fn seed_demo_workspace(store: &Store) -> Result<(), String> {
         title: "示例专题：多模态知识收集与分层卡片".into(),
         summary: "演示如何通过 crawler-shell CLI 组织图文讲义、视频、交互画布与多层知识树。".into(),
         topic: "general".into(),
+        kind: Some("topic".into()),
         tags: vec!["demo".into(), "guide".into()],
         status: Some("active".into()),
     })?;
@@ -20,6 +21,8 @@ pub fn seed_demo_workspace(store: &Store) -> Result<(), String> {
         question: Some("如何将 AI 收集的笔记、幻灯片视频与交互子网页按层次整理进工作台？".into()),
         notes: Some("实际业务专题与卡片数据均存储在本地数据库（.local-data/）中，前端在运行时动态读取渲染。".into()),
         sort_order: Some(10),
+        date_key: None,
+        source_url: None,
         title: "欢迎使用 Crawler Shell 多模态知识工作台".into(),
         source_agent: Some("system-seed".into()),
         tags: vec!["demo".into(), "quickstart".into()],

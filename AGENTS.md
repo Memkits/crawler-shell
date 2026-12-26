@@ -25,8 +25,8 @@
 
 ### 1.1 文档导航（按需查阅）
 
-1. **怎么规划集合与层次化知识树？** → [`docs/CURATION_SPEC.md`](docs/CURATION_SPEC.md)
-   - 主题集合（Collection）命名与复用原则、6 类卡片（`deck` / `video` / `frame` / `note` / `image` / `link`）选型矩阵、`--parent` 逐层深潜树与 `--related` 跨分支关联、`--id` 幂等迭代更新规范。
+1. **怎么规划集合、每日新闻简报频道与层次化知识树？** → [`docs/CURATION_SPEC.md`](docs/CURATION_SPEC.md)
+   - 长期专题集合（`kind="topic"`）与预注册每日新闻简报频道（`kind="news"`）双轨规范；按日期期刊挂靠简短新闻条目、针对条目内焦点二次搜索扩展子卡片（`news expand`）与跨期/跨专题关联检索（`news search` / `card related`）。
 2. **怎么提交结构化幻灯片（无需写 HTML）、挂载合成视频，或把讲解视频工程一键转为可阅读图文页？** → [`docs/SLIDES_VIDEO_SPEC.md`](docs/SLIDES_VIDEO_SPEC.md)
    - `lecture import <dir>` 一键抽取讲解视频关键帧插图、时间轴讲稿与配套 Markdown 手册生成图文阅读页；以及通用 `deck.json`、`card add-deck` → `card attach-video` 两阶段联动流水线。
 3. **怎么编写能与工作台完美对接的 HTML / Canvas 交互子页面？** → [`docs/CANVAS_MEDIA_SPEC.md`](docs/CANVAS_MEDIA_SPEC.md)
@@ -81,6 +81,33 @@ CLI="./bin/crawler-shell"
   --markdown-file "/tmp/deep-child.md" \
   --agent "math-curator" \
   --tags "derivation"
+
+# 5. 每日新闻抓取与焦点关联深挖（预注册分类频道 -> 按日期归档简讯 -> 焦点二次检索扩展）
+"$CLI" --json news channel register \
+  --id "news-tech" \
+  --title "技术前沿每日简报" \
+  --topic "programming-languages" \
+  --summary "每日精选关键进展与焦点背景拆解" \
+  --tags "compiler,runtime"
+
+"$CLI" --json news item add \
+  --channel "news-tech" \
+  --date "2026-12-27" \
+  --id "news-tech-20261227-item1" \
+  --title "简明新闻标题" \
+  --takeaway "1~2 句核心速览（直接在简报流展示，无需点进长文即可掌握重点）" \
+  --url "https://example.com/post" \
+  --markdown-file "/tmp/news-detail.md" \
+  --related "topic-root-stage" \
+  --tags "compiler"
+
+"$CLI" --json news expand \
+  --item "news-tech-20261227-item1" \
+  --id "news-tech-20261227-point1" \
+  --point "焦点概念深挖：围绕该新闻中的关键术语联网补充背景" \
+  --takeaway "针对该焦点的提炼结论" \
+  --markdown-file "/tmp/point-search.md" \
+  --related "topic-deep-child"
 ```
 
 ---

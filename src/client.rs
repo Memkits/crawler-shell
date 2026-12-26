@@ -5,9 +5,9 @@ use reqwest::blocking::Client;
 use serde::de::DeserializeOwned;
 
 use crate::model::{
-    AttachVideoReq, CardDto, CardTreeNodeDto, CollectionDto, CreateCardReq, CreateCollectionReq,
-    HealthDto, LinkCardReq, SetUiFocusReq, TogglePinReq, UiFocusDto, UpdateCollectionStatusReq,
-    WorkspaceSnapshotDto,
+    AttachVideoReq, CardAssociationsDto, CardDto, CardTreeNodeDto, CollectionDto, CreateCardReq,
+    CreateCollectionReq, HealthDto, LinkCardReq, RelatedMatchDto, SetUiFocusReq, TogglePinReq,
+    UiFocusDto, UpdateCollectionStatusReq, WorkspaceSnapshotDto,
 };
 use crate::seed;
 use crate::store::{DataLayout, Store};
@@ -274,6 +274,50 @@ impl BackendClient {
                 parse_resp(http.delete(format!("{base_url}/api/focus")).send())
             }
             Self::Embedded { store } => store.layout.clear_focus(),
+        }
+    }
+
+    pub fn card_associations(
+        &self,
+        id: &str,
+        limit: usize,
+    ) -> Result<CardAssociationsDto, String> {
+        match self {
+            Self::Remote { base_url, http, .. } => parse_resp(
+                http.get(format!("{base_url}/api/cards/{id}/related"))
+                    .query(&[("limit", limit.to_string())])
+                    .send(),
+            ),
+            Self::Embedded { store } => store.card_associations(id, limit),
+        }
+    }
+
+    pub fn search_cards(
+        &self,
+        query: &str,
+        collection_id: Option<&str>,
+        only_news: bool,
+        date_key: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<RelatedMatchDto>, String> {
+        match self {
+            Self::Remote { base_url, http, .. } => {
+                let mut req = http.get(format!("{base_url}/api/search")).query(&[
+                    ("q", query),
+                    ("only_news", if only_news { "true" } else { "false" }),
+                ]);
+                if let Some(cid) = collection_id {
+                    req = req.query(&[("collection_id", cid)]);
+                }
+                if let Some(dk) = date_key {
+                    req = req.query(&[("date", dk)]);
+                }
+                req = req.query(&[("limit", limit.to_string())]);
+                parse_resp(req.send())
+            }
+            Self::Embedded { store } => {
+                store.search_cards(query, collection_id, only_news, date_key, limit)
+            }
         }
     }
 }
