@@ -106,7 +106,9 @@
                 note $ .trim $ :user-note target
                 note-line $ if (.blank? note) | $ str "|\n- 我的要求: " note
                 tail-line $ cond
-                    = preset |drill
+                    = preset |news-expand
+                    str "|\n\n请围绕上述选中的焦点概念联网搜索补充背景与最新上下文，先用 `./bin/crawler-shell --json news search \"关键词\"` 检查库内相关历史新闻或专题卡片，再用 `./bin/crawler-shell --json news expand --item \"" cid "|\" --point \"焦点标题\" --takeaway \"核心结论\" --markdown-file /tmp/expand.md --related \"关联卡片ID\"` 挂载为该条目的焦点深挖卡片。"
+                  (= preset |drill)
                     str "|\n\n请围绕上述定位与内容，在集合 `" col-id "|` 的父卡片 `--parent \"" cid "|\"` 下延伸一张深入讲解或 Canvas 交互子卡片（可先执行 `./bin/crawler-shell --json card get \"" cid "|\"` 读取上下文）。"
                   (= preset |refine) (str "|\n\n请先执行 `./bin/crawler-shell --json card get \"" cid "|\"` 查看当前卡片详情，针对上述定位区域进行补充或修订，并通过相同 `--id \"" cid "|\"` 原地更新。")
                   true $ str "|\n- 读取详情: `./bin/crawler-shell --json card get \"" cid "|\"`"
@@ -350,11 +352,14 @@
               d! $ app.types/Op :set-notice "|请填写集合标题"
               let
                   topic-clean $ .trim $ :topic form
+                  kind-clean $ if
+                    = (:kind form) |news
+                    , |news |topic
                   wire $ app.types/CreateCollectionWire :title
                     .trim $ :title form
                     , :topic
                       if (.blank? topic-clean) |general topic-clean
-                      , :summary
+                      , :kind kind-clean :summary
                         .trim $ :summary form
                         , :tags
                           split-tags $ :tags form
@@ -384,8 +389,8 @@
         'submit-quick-card! $ %{} 'CodeEntry
           :code $ quote $ defn submit-quick-card! (collection-id form d!)
             cond
-                or (.blank? collection-id) (= collection-id |all)
-                d! $ app.types/Op :set-notice "|请先在左侧选择一个具体集合"
+                or (.blank? collection-id) (= collection-id |all) (= collection-id |news-hub)
+                d! $ app.types/Op :set-notice "|请先在左侧选择一个具体集合或新闻频道"
               (.blank? (.trim (:title form)))
                 d! $ app.types/Op :set-notice "|请填写知识点标题"
               (.blank? (.trim (:content form)))
@@ -554,7 +559,8 @@
                   .blank? $ :user-note target
                   :user-note $ :ai-target store
                   :user-note target
-                eff-target $ assoc target :user-note merged-note
+                eff-mode $ if (= preset |news-expand) |news-expand $ :mode target
+                eff-target $ -> target (assoc :user-note merged-note) (assoc :mode eff-mode)
               d! $ app.types/Op :set-ai-target eff-target
               sync-focus-to-server! store eff-target
               when copy? $ let
@@ -607,7 +613,7 @@
         'card-matches? $ %{} 'CodeEntry
           :code $ quote $ defn card-matches? (card selected-col selected-kind query)
             let
-                col-ok? $ or (= selected-col |all)
+                col-ok? $ or (= selected-col |all) (= selected-col |news-hub)
                   = (:collection_id card) selected-col
                 kind-ok? $ or (= selected-kind |all)
                   = (:kind card) selected-kind
@@ -620,6 +626,11 @@
                   ci-includes? (:summary card) q
                   ci-includes? (:caption card) q
                   ci-includes? (:id card) q
+                  ci-includes? (:date_key card) q
+                  any? (:tags card)
+                    fn (t)
+                      fn-type $ Fn String $ -> Bool
+                      ci-includes? t q
               and col-ok? $ and kind-ok? search-ok?
           :schema $ quote $ Fn app.types/CardItem String String String (-> Bool)
         'card-preview-text $ %{} 'CodeEntry
@@ -692,7 +703,9 @@
                 query $ :search-query store
                 trail $ :pane-trail store
                 trail-len $ count trail
-                active-col-opt $ if (= selected-col |all) None $ find-collection (:collections store) selected-col
+                active-col-opt $ if
+                  or (= selected-col |all) (= selected-col |news-hub)
+                  , None $ find-collection (:collections store) selected-col
                 scoped-cards $ cards-in-collection all-cards selected-col
                 outline-entries $ build-outline-entries scoped-cards
                 active-card-opt $ match (:active-card-id store)
@@ -806,6 +819,12 @@
                 not $ .includes? t "|("
                 .includes? t "|(1/"
           :schema $ quote $ Fn Number app.types/SlideItem (-> Bool)
+        'is-generic-tag? $ %{} 'CodeEntry
+          :code $ quote $ defn is-generic-tag? (tag)
+            let
+                tl $ ascii-lower $ .trim tag
+              or (.blank? tl) (= tl "|视频讲义") (= tl "|讲义分章") (= tl "|章节目录") (= tl "|配套讲义") (= tl |daily-digest) (= tl |news)
+          :schema $ quote $ Fn String (-> Bool)
         'kind-label $ %{} 'CodeEntry
           :code $ quote $ defn kind-label (kind)
             cond
@@ -946,7 +965,7 @@
                               -> Unit
                             d! $ app.types/Op :edit-ai-note $ respo.core/event-value e
                         div
-                          {} $ :style $ {} (:display :grid) (:grid-template-columns "|1.3fr 1fr 1fr") (:gap |6px)
+                          {} $ :style $ {} (:display :grid) (:grid-template-columns "|1.2fr 1fr 1fr 1fr") (:gap |5px)
                           button $ {} (:class-name style/primary-cta-btn) (:inner-text "|复制定位")
                             :on-click $ fn (e d!)
                               fn-type $ Fn respo.schema/RespoEvent
@@ -954,6 +973,13 @@
                                 -> Unit
                                 :features :io :js-ffi :state
                               api/target-and-copy! store target |locate true "|已复制到剪贴板" d!
+                          button $ {} (:class-name style/pill-btn) (:inner-text "|联网深挖")
+                            :on-click $ fn (e d!)
+                              fn-type $ Fn respo.schema/RespoEvent
+                                Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+                                -> Unit
+                                :features :io :js-ffi :state
+                              api/target-and-copy! store target |news-expand true "|已复制联网深挖提示词" d!
                           button $ {} (:class-name style/pill-btn) (:inner-text "|深潜子卡")
                             :on-click $ fn (e d!)
                               fn-type $ Fn respo.schema/RespoEvent
@@ -1005,6 +1031,15 @@
                         -> Unit
                         :features :io :js-ffi :state
                       api/target-and-copy! store (assoc target :float-open? false) |locate true "|已复制选区定位（CLI focus 已同步）" d!
+                  button $ {} (:class-name style/pill-btn)
+                    :style $ {} (:height |26px) (:font-size |11.5px)
+                    :inner-text "|联网深挖"
+                    :on-click $ fn (e d!)
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+                        -> Unit
+                        :features :io :js-ffi :state
+                      api/target-and-copy! store (assoc target :float-open? false) |news-expand true "|已复制「联网深挖并挂载焦点子卡」提示词" d!
                   button $ {} (:class-name style/pill-btn)
                     :style $ {} (:height |26px) (:font-size |11.5px)
                     :inner-text "|深潜子卡"
@@ -1363,8 +1398,34 @@
               {} (:class-name |pane-fade-in)
                 :style $ {} (:background-color |#ffffff) (:border "|1px solid #d4d4d8") (:border-radius |8px) (:padding |10px) (:display :flex) (:flex-direction :column) (:gap |8px)
               div
-                {} $ :style $ {} (:font-size |12px) (:font-weight |600) (:color |#18181b)
-                <> "|新建话题分类"
+                {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center)
+                span
+                  {} $ :style $ {} (:font-size |12px) (:font-weight |600) (:color |#18181b)
+                  <> "|新建分类 / 频道"
+                div
+                  {} $ :style $ {} (:display :flex) (:gap |4px)
+                  button $ {}
+                    :class-name $ if
+                      not= (:kind form) |news
+                      str-spaced style/ghost-btn style/pill-btn-selected
+                      , style/ghost-btn
+                    :inner-text "|知识专题"
+                    :on-click $ fn (e d!)
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn *dispatch-op $ -> Unit
+                        -> Unit
+                      d! $ app.types/Op :edit-col-form |kind |topic
+                  button $ {}
+                    :class-name $ if
+                      = (:kind form) |news
+                      str-spaced style/ghost-btn style/pill-btn-selected
+                      , style/ghost-btn
+                    :inner-text "|新闻频道"
+                    :on-click $ fn (e d!)
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn *dispatch-op $ -> Unit
+                        -> Unit
+                      d! $ app.types/Op :edit-col-form |kind |news
               input $ {} (:class-name style/light-input)
                 :value $ :title form
                 :placeholder "|话题名称"
@@ -1915,99 +1976,414 @@
               :class-name $ if compact? "|md-prose md-prose-compact" |md-prose
               :innerHTML $ api/md->html raw
           :schema $ quote $ Fn String Bool (-> respo.schema/Element) (:features :js-ffi)
-        'render-overview-grid-stage $ %{} 'CodeEntry
-          :code $ quote $ defn render-overview-grid-stage (store active-col-opt scoped-cards filtered-flat)
-            if
-              = (:selected-collection store) |all
-              render-topics-hub-stage store filtered-flat
-              let
-                  q $ .trim $ :search-query store
-                  searching? $ not $ .blank? q
-                  items $ if searching? filtered-flat $ root-cards-of scoped-cards
+        'render-news-feed-stage $ %{} 'CodeEntry
+          :code $ quote $ defn render-news-feed-stage (store active-col-opt)
+            let
+                all-cols $ :collections store
+                news-cols $ filter all-cols $ fn (c)
+                  fn-type $ Fn app.types/CollectionItem $ -> Bool
+                  = (:kind c) |news
+                selected-col $ :selected-collection store
+                selected-date $ :selected-news-date store
+                q $ .trim $ :search-query store
+                all-cards $ :cards store
+                channel-cards $ filter all-cards $ fn (c)
+                  fn-type $ Fn app.types/CardItem $ -> Bool
+                  if (= selected-col |news-hub)
+                    any? news-cols $ fn (nc)
+                      fn-type $ Fn app.types/CollectionItem $ -> Bool
+                      = (:id nc) (:collection_id c)
+                    = (:collection_id c) selected-col
+                digest-roots $ filter channel-cards $ fn (c)
+                  fn-type $ Fn app.types/CardItem $ -> Bool
+                  .blank? $ :parent_id c
+                news-items $ filter channel-cards $ fn (c)
+                  fn-type $ Fn app.types/CardItem $ -> Bool
+                  any? digest-roots $ fn (dr)
+                    fn-type $ Fn app.types/CardItem $ -> Bool
+                    = (:id dr) (:parent_id c)
+                effective-items $ if (empty? news-items) digest-roots news-items
+                all-dates $ unique-sorted-dates effective-items
+                filtered-items $ filter effective-items $ fn (c)
+                  fn-type $ Fn app.types/CardItem $ -> Bool
+                  let
+                      date-ok? $ or (= selected-date |all)
+                        = (:date_key c) selected-date
+                      q-ok? $ card-matches? c selected-col |all q
+                    and date-ok? q-ok?
+                visible-dates $ unique-sorted-dates filtered-items
+              div
+                {} $ :class-name $ str-spaced style/overview-scroll "|stable-scroll pane-fade-in"
                 div
-                  {} $ :class-name $ str-spaced style/overview-scroll "|stable-scroll pane-fade-in"
+                  {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto 16px") (:display :flex) (:flex-direction :column) (:gap |12px)
                   div
-                    {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto 16px") (:display :flex) (:justify-content :space-between) (:align-items :baseline) (:gap |12px)
+                    {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :baseline) (:gap |12px) (:flex-wrap :wrap)
                     div
-                      {} $ :style $ {} (:display :flex) (:align-items :baseline) (:gap |10px)
+                      {} $ :style $ {} (:display :flex) (:align-items :baseline) (:gap |10px) (:flex-wrap :wrap)
                       span
-                        {} $ :style $ {} (:font-size |16px) (:font-weight |650) (:color |#18181b)
-                        <> $ if searching?
-                          str "|检索结果 (" (count items) "|)"
-                          match active-col-opt
-                            (:some col) (:title col)
-                            (:none) "|全部话题总览"
+                        {} $ :style $ {} (:font-size |17px) (:font-weight |650) (:color |#18181b)
+                        <> $ match active-col-opt
+                          (:some col) (:title col)
+                          (:none) "|每日简报与关联追踪总览"
                       span
                         {} $ :style $ {} (:font-size |12.5px) (:color |#71717a)
-                        <> $ if searching? (str "|关键词: “" q "|”")
-                          match active-col-opt
-                            (:some col) (:summary col)
-                            (:none)
-                              str "|共 " (count items) "| 个顶层章节，点击任意卡片进入多栏展开阅读"
+                        <> $ match active-col-opt
+                          (:some col) (:summary col)
+                          (:none) "|按分类频道与日期归档精短新闻，点击「焦点延伸」或「关联追踪」可双栏并排深读"
                     span
                       {} $ :style $ {} (:font-size |12px) (:color |#71717a) (:white-space :nowrap)
-                      <> $ str (count items) "| 项入口 / " (count scoped-cards) "| 个总节点"
-                  if (empty? items)
+                      <> $ str (count news-cols) "| 个新闻频道 · " (count filtered-items) "| 条简讯"
+                  create-element-list :div
+                    {} $ :style $ {} (:display :flex) (:flex-wrap :wrap) (:gap |6px) (:align-items :center)
+                    concat
+                      [] $ button $ {}
+                        :class-name $ if (= selected-col |news-hub) (str-spaced style/pill-btn style/pill-btn-selected) style/pill-btn
+                        :inner-text $ str "|全部频道 (" (count news-cols) "|)"
+                        :on-click $ fn (e d!)
+                          fn-type $ Fn respo.schema/RespoEvent
+                            Fn *dispatch-op $ -> Unit
+                            -> Unit
+                          d! $ app.types/Op :select-collection |news-hub
+                      map news-cols $ fn (nc)
+                        fn-type $ Fn app.types/CollectionItem $ -> (JsNullish respo.schema/ChildNode)
+                        button $ {}
+                          :class-name $ if
+                            = selected-col $ :id nc
+                            str-spaced style/pill-btn style/pill-btn-selected
+                            , style/pill-btn
+                          :inner-text $ :title nc
+                          :on-click $ fn (e d!)
+                            fn-type $ Fn respo.schema/RespoEvent
+                              Fn *dispatch-op $ -> Unit
+                              -> Unit
+                            d! $ app.types/Op :select-collection $ :id nc
+                  if
+                    > (count all-dates) 0
+                    create-element-list :div
+                      {} $ :style $ {} (:display :flex) (:flex-wrap :wrap) (:gap |6px) (:align-items :center)
+                      concat
+                        [] $ span
+                          {} $ :style $ {} (:font-size |11.5px) (:color |#71717a) (:margin-right |2px)
+                          <> "|日期筛选:"
+                        [] $ button $ {}
+                          :class-name $ if (= selected-date |all) (str-spaced style/ghost-btn style/pill-btn-selected) style/ghost-btn
+                          :inner-text "|全部日期"
+                          :on-click $ fn (e d!)
+                            fn-type $ Fn respo.schema/RespoEvent
+                              Fn *dispatch-op $ -> Unit
+                              -> Unit
+                            d! $ app.types/Op :select-news-date |all
+                        map all-dates $ fn (dk)
+                          fn-type $ Fn String $ -> (JsNullish respo.schema/ChildNode)
+                          button $ {}
+                            :class-name $ if (= selected-date dk) (str-spaced style/ghost-btn style/pill-btn-selected) style/ghost-btn
+                            :inner-text dk
+                            :on-click $ fn (e d!)
+                              fn-type $ Fn respo.schema/RespoEvent
+                                Fn *dispatch-op $ -> Unit
+                                -> Unit
+                              d! $ app.types/Op :select-news-date dk
+                    span $ {}
+                if (empty? news-cols)
+                  div
+                    {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto") (:padding |32px) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:text-align :center) (:color |#71717a) (:font-size |13px)
+                    <> "|尚未注册新闻频道。可通过 `./bin/crawler-shell news channel register` 注册分类后按日期投递每日简讯。"
+                  if (empty? filtered-items)
                     div
                       {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto") (:padding |32px) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:text-align :center) (:color |#71717a) (:font-size |13px)
-                      <> "|当前条件下暂无卡片。"
-                    list->
-                      {} $ :class-name |overview-grid
-                      map-indexed items $ fn (idx item)
-                        fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
-                        let
-                            has-sub? $ > (:child_count item) 0
-                            preview $ truncate-preview (card-preview-text item) 110
-                          [] (:id item)
+                      <> "|当前筛选条件下暂无新闻条目。"
+                    if (empty? visible-dates)
+                      create-element-list :div
+                        {} (:class-name |subdir-grid-2col)
+                          :style $ {} (:max-width |1440px) (:margin "|0 auto")
+                        map filtered-items $ fn (item)
+                          fn-type $ Fn app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                          let
+                              ct $ match
+                                find-collection all-cols $ :collection_id item
+                                (:some c) (:title c)
+                                (:none) (:collection_id item)
+                            render-news-item-card store item ct
+                      create-element-list :div
+                        {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto") (:display :flex) (:flex-direction :column) (:gap |24px)
+                        map visible-dates $ fn (dk)
+                          fn-type $ Fn String $ -> (JsNullish respo.schema/ChildNode)
+                          let
+                              day-items $ filter filtered-items $ fn (c)
+                                fn-type $ Fn app.types/CardItem $ -> Bool
+                                = (:date_key c) dk
+                              day-digests $ filter digest-roots $ fn (dr)
+                                fn-type $ Fn app.types/CardItem $ -> Bool
+                                = (:date_key dr) dk
+                              digest-note $ match (first day-digests)
+                                (:some d) (:question d)
+                                (:none) |
                             div
-                              {}
-                                :data-cid $ :id item
-                                :class-name style/overview-card
-                                :on-click $ fn (e d!)
-                                  fn-type $ Fn respo.schema/RespoEvent
-                                    Fn *dispatch-op $ -> Unit
-                                    -> Unit
-                                  d! $ app.types/Op :open-at-depth 0 $ :id item
+                              {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |10px)
                               div
-                                {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:gap |6px)
+                                {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :baseline) (:gap |10px) (:padding-bottom |6px) (:border-bottom "|1px solid #e4e4e7")
                                 div
-                                  {} $ :style $ {} (:display :flex) (:align-items :center) (:gap |6px)
+                                  {} $ :style $ {} (:display :flex) (:align-items :baseline) (:gap |10px) (:flex-wrap :wrap)
                                   span
-                                    {} $ :style $ {} (:font-size |11px) (:color |#71717a) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
-                                    <> $ pad-order-num $ + idx 1
+                                    {} $ :style $ {} (:font-size |15px) (:font-weight |650) (:color |#18181b) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
+                                    <> dk
                                   span
                                     {} $ :class-name style/gray-badge
-                                    <> $ if
-                                      = (:kind item) |deck
-                                      str "|图文 "
-                                        count $ :slides item
-                                        , "| 节"
-                                      kind-label $ :kind item
-                                  if has-sub?
+                                    <> $ str (count day-items) "| 条简讯"
+                                  if
+                                    and (not= selected-col |news-hub)
+                                      not $ .blank? digest-note
+                                    span
+                                      {} $ :style $ {} (:font-size |12.5px) (:color |#71717a)
+                                      <> digest-note
+                                    span $ {}
+                              create-element-list :div
+                                {} $ :class-name $ if
+                                  >= (count day-items) 2
+                                  , |subdir-grid-2col |subdir-grid-1col
+                                map day-items $ fn (item)
+                                  fn-type $ Fn app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                                  let
+                                      ct $ match
+                                        find-collection all-cols $ :collection_id item
+                                        (:some c) (:title c)
+                                        (:none) (:collection_id item)
+                                    render-news-item-card store item ct
+          :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (-> respo.schema/Element) (:features :io :js-ffi :state) (:open :decode)
+        'render-news-item-card $ %{} 'CodeEntry
+          :code $ quote $ defn render-news-item-card (store item col-title)
+            let
+                all-cards $ :cards store
+                focal-kids $ children-of all-cards $ :id item
+                rel-cards $ related-cards-of all-cards item
+                takeaway $ card-preview-text item
+                visible-tags $ filter (:tags item)
+                  fn (t)
+                    fn-type $ Fn String $ -> Bool
+                    not $ is-generic-tag? t
+              div
+                {}
+                  :data-cid $ :id item
+                  :style $ {} (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:padding |16px) (:display :flex) (:flex-direction :column) (:gap |10px) (:transition "|border-color 140ms ease, box-shadow 140ms ease")
+                div
+                  {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:gap |8px) (:flex-wrap :wrap)
+                  div
+                    {} $ :style $ {} (:display :flex) (:align-items :center) (:gap |6px) (:flex-wrap :wrap)
+                    span
+                      {} $ :class-name style/gray-badge
+                      <> col-title
+                    if
+                      not $ .blank? $ :date_key item
+                      span
+                        {} $ :style $ {} (:font-size |11.5px) (:color |#71717a) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
+                        <> $ :date_key item
+                      span $ {}
+                    if
+                      not $ .blank? $ :source_url item
+                      create-element :a
+                        {}
+                          :href $ :source_url item
+                          :target |_blank
+                          :rel "|noopener noreferrer"
+                          :class-name style/ghost-btn
+                          :style $ {} (:height |21px) (:padding "|0 7px") (:font-size |11px) (:text-decoration :none)
+                        <> $ str "|↗ " $ if
+                          .blank? $ :source_domain item
+                          , "|原文" (:source_domain item)
+                      span $ {}
+                  div
+                    {} $ :style $ {} (:display :flex) (:align-items :center) (:gap |4px)
+                    button $ {} (:class-name style/ghost-btn)
+                      :style $ {} (:height |22px) (:font-size |11px)
+                      :inner-text "|联网深挖"
+                      :on-click $ fn (e d!)
+                        fn-type $ Fn respo.schema/RespoEvent
+                          Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+                          -> Unit
+                          :features :io :js-ffi :state
+                        let
+                            snippet $ truncate-preview
+                              str (:title item) "| — " takeaway
+                              , 240
+                            t $ api/make-button-target (:id item) |card -1 | -1 snippet
+                          api/target-and-copy! store t |news-expand true "|已复制「联网深挖此条新闻焦点」提示词（CLI focus 已同步）" d!
+                    button $ {} (:class-name style/ghost-btn)
+                      :style $ {} (:height |22px) (:font-size |11px)
+                      :inner-text "|展开详情 →"
+                      :on-click $ fn (e d!)
+                        fn-type $ Fn respo.schema/RespoEvent
+                          Fn *dispatch-op $ -> Unit
+                          -> Unit
+                        d! $ app.types/Op :navigate-card $ Some (:id item)
+                div
+                  {}
+                    :style $ {} (:font-size |15.5px) (:font-weight |650) (:color |#18181b) (:line-height |1.42) (:cursor :pointer)
+                    :on-click $ fn (e d!)
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn *dispatch-op $ -> Unit
+                        -> Unit
+                      d! $ app.types/Op :navigate-card $ Some (:id item)
+                  <> $ :title item
+                if
+                  not $ .blank? takeaway
+                  div
+                    {}
+                      :style $ {} (:font-size |13px) (:color |#3f3f46) (:line-height |1.62) (:cursor :pointer)
+                      :on-click $ fn (e d!)
+                        fn-type $ Fn respo.schema/RespoEvent
+                          Fn *dispatch-op $ -> Unit
+                          -> Unit
+                        d! $ app.types/Op :navigate-card $ Some (:id item)
+                    <> $ truncate-preview takeaway 190
+                  span $ {}
+                if
+                  not $ empty? focal-kids
+                  div
+                    {} $ :style $ {} (:padding "|8px 10px") (:border-radius |8px) (:background-color |#fafafa) (:border "|1px solid #e4e4e7") (:display :flex) (:flex-direction :column) (:gap |6px)
+                    span
+                      {} $ :style $ {} (:font-size |11px) (:font-weight |600) (:color |#52525b)
+                      <> $ str "|焦点延伸深挖 (" (count focal-kids) "|)"
+                    create-element-list :div
+                      {} $ :style $ {} (:display :flex) (:flex-wrap :wrap) (:gap |6px)
+                      map focal-kids $ fn (kid)
+                        fn-type $ Fn app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                        button $ {} (:class-name style/pill-btn)
+                          :style $ {} (:height |25px) (:font-size |11.5px)
+                          :inner-text $ str "|🔍 " $ truncate-preview (:title kid) 28
+                          :on-click $ fn (e d!)
+                            fn-type $ Fn respo.schema/RespoEvent
+                              Fn *dispatch-op $ -> Unit
+                              -> Unit
+                            d! $ app.types/Op :open-pair (:id item) (:id kid)
+                  span $ {}
+                if
+                  not $ empty? rel-cards
+                  create-element-list :div
+                    {} $ :style $ {} (:display :flex) (:flex-wrap :wrap) (:gap |6px) (:align-items :center)
+                    concat
+                      [] $ span
+                        {} $ :style $ {} (:font-size |11px) (:color |#71717a)
+                        <> "|关联追踪:"
+                      map
+                        slice rel-cards 0 $ Some $ if
+                          > (count rel-cards) 4
+                          , 4 (count rel-cards)
+                        fn (rc)
+                          fn-type $ Fn app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                          button $ {} (:class-name style/ghost-btn)
+                            :style $ {} (:height |23px) (:font-size |11px)
+                            :inner-text $ str "|⇄ " $ truncate-preview (:title rc) 24
+                            :on-click $ fn (e d!)
+                              fn-type $ Fn respo.schema/RespoEvent
+                                Fn *dispatch-op $ -> Unit
+                                -> Unit
+                              d! $ app.types/Op :open-pair (:id item) (:id rc)
+                  span $ {}
+                if
+                  not $ empty? visible-tags
+                  render-tag-list visible-tags
+                  span $ {}
+          :schema $ quote $ Fn app.types/Store app.types/CardItem String (-> respo.schema/Element) (:features :io :js-ffi :state) (:open :decode)
+        'render-overview-grid-stage $ %{} 'CodeEntry
+          :code $ quote $ defn render-overview-grid-stage (store active-col-opt scoped-cards filtered-flat)
+            let
+                selected-col $ :selected-collection store
+                is-news-col? $ match active-col-opt
+                  (:some col)
+                    = (:kind col) |news
+                  (:none) false
+              cond
+                  or (= selected-col |news-hub) is-news-col?
+                  render-news-feed-stage store active-col-opt
+                (= selected-col |all) (render-topics-hub-stage store filtered-flat)
+                true $ let
+                    q $ .trim $ :search-query store
+                    searching? $ not $ .blank? q
+                    items $ if searching? filtered-flat $ root-cards-of scoped-cards
+                  div
+                    {} $ :class-name $ str-spaced style/overview-scroll "|stable-scroll pane-fade-in"
+                    div
+                      {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto 16px") (:display :flex) (:justify-content :space-between) (:align-items :baseline) (:gap |12px)
+                      div
+                        {} $ :style $ {} (:display :flex) (:align-items :baseline) (:gap |10px)
+                        span
+                          {} $ :style $ {} (:font-size |16px) (:font-weight |650) (:color |#18181b)
+                          <> $ if searching?
+                            str "|检索结果 (" (count items) "|)"
+                            match active-col-opt
+                              (:some col) (:title col)
+                              (:none) "|全部话题总览"
+                        span
+                          {} $ :style $ {} (:font-size |12.5px) (:color |#71717a)
+                          <> $ if searching? (str "|关键词: “" q "|”")
+                            match active-col-opt
+                              (:some col) (:summary col)
+                              (:none)
+                                str "|共 " (count items) "| 个顶层章节，点击任意卡片进入多栏展开阅读"
+                      span
+                        {} $ :style $ {} (:font-size |12px) (:color |#71717a) (:white-space :nowrap)
+                        <> $ str (count items) "| 项入口 / " (count scoped-cards) "| 个总节点"
+                    if (empty? items)
+                      div
+                        {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto") (:padding |32px) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:text-align :center) (:color |#71717a) (:font-size |13px)
+                        <> "|当前条件下暂无卡片。"
+                      list->
+                        {} $ :class-name |overview-grid
+                        map-indexed items $ fn (idx item)
+                          fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
+                          let
+                              has-sub? $ > (:child_count item) 0
+                              preview $ truncate-preview (card-preview-text item) 110
+                            [] (:id item)
+                              div
+                                {}
+                                  :data-cid $ :id item
+                                  :class-name style/overview-card
+                                  :on-click $ fn (e d!)
+                                    fn-type $ Fn respo.schema/RespoEvent
+                                      Fn *dispatch-op $ -> Unit
+                                      -> Unit
+                                    d! $ app.types/Op :open-at-depth 0 $ :id item
+                                div
+                                  {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:gap |6px)
+                                  div
+                                    {} $ :style $ {} (:display :flex) (:align-items :center) (:gap |6px)
+                                    span
+                                      {} $ :style $ {} (:font-size |11px) (:color |#71717a) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
+                                      <> $ pad-order-num $ + idx 1
                                     span
                                       {} $ :class-name style/gray-badge
-                                      <> $ str "|子目录 " $ :child_count item
-                                    span $ {}
-                                span
-                                  {} $ :style $ {} (:font-size |11.5px) (:color |#71717a)
-                                  <> "|展开 →"
-                              div
-                                {} (:class-name |line-clamp-2)
-                                  :style $ {} (:font-size |14.5px) (:font-weight |650) (:color |#18181b) (:line-height |1.4)
-                                <> $ :title item
-                              div
-                                {} (:class-name |line-clamp-2)
-                                  :style $ {} (:font-size |12.5px) (:color |#71717a) (:line-height |1.55)
-                                <> preview
-                              div
-                                {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:border-top "|1px solid #f4f4f5") (:padding-top |6px) (:font-size |11px) (:color |#a1a1aa)
-                                span
-                                  {} $ :style $ {} (:white-space :nowrap) (:overflow :hidden) (:text-overflow :ellipsis)
-                                  <> $ :collection_id item
-                                span
-                                  {} $ :style $ {} (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace") (:flex-shrink |0)
-                                  <> $ :id item
-          :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (List app.types/CardItem) (List app.types/CardItem) (-> respo.schema/Element)
+                                      <> $ if
+                                        = (:kind item) |deck
+                                        str "|图文 "
+                                          count $ :slides item
+                                          , "| 节"
+                                        kind-label $ :kind item
+                                    if has-sub?
+                                      span
+                                        {} $ :class-name style/gray-badge
+                                        <> $ str "|子目录 " $ :child_count item
+                                      span $ {}
+                                  span
+                                    {} $ :style $ {} (:font-size |11.5px) (:color |#71717a)
+                                    <> "|展开 →"
+                                div
+                                  {} (:class-name |line-clamp-2)
+                                    :style $ {} (:font-size |14.5px) (:font-weight |650) (:color |#18181b) (:line-height |1.4)
+                                  <> $ :title item
+                                div
+                                  {} (:class-name |line-clamp-2)
+                                    :style $ {} (:font-size |12.5px) (:color |#71717a) (:line-height |1.55)
+                                  <> preview
+                                div
+                                  {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:border-top "|1px solid #f4f4f5") (:padding-top |6px) (:font-size |11px) (:color |#a1a1aa)
+                                  span
+                                    {} $ :style $ {} (:white-space :nowrap) (:overflow :hidden) (:text-overflow :ellipsis)
+                                    <> $ :collection_id item
+                                  span
+                                    {} $ :style $ {} (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace") (:flex-shrink |0)
+                                    <> $ :id item
+          :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (List app.types/CardItem) (List app.types/CardItem) (-> respo.schema/Element) (:features :io :js-ffi :state) (:open :decode)
         'render-reading-card-pane $ %{} 'CodeEntry
           :code $ quote $ defn render-reading-card-pane (store card pane-idx next-open-opt)
             let
@@ -2015,6 +2391,7 @@
                 open-depth $ + pane-idx 1
                 direct-children $ children-of all-cards $ :id card
                 related-list $ related-cards-of all-cards card
+                resonant-list $ tag-resonant-cards-of all-cards card related-list
                 nonce $ .unwrap-or
                   get (:frame-nonces store) (:id card)
                   , 0
@@ -2057,6 +2434,18 @@
                               snippet $ truncate-preview (card-preview-text card) 220
                               t $ api/make-button-target (:id card) |card -1 | -1 snippet
                             api/target-and-copy! store t |locate true "|已复制当前卡片定位（CLI focus 已同步）" d!
+                      button $ {} (:class-name style/ghost-btn) (:inner-text "|联网深挖")
+                        :on-click $ fn (e d!)
+                          fn-type $ Fn respo.schema/RespoEvent
+                            Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+                            -> Unit
+                            :features :io :js-ffi :state
+                          let
+                              snippet $ truncate-preview
+                                str (:title card) "| — " $ card-preview-text card
+                                , 220
+                              t $ api/make-button-target (:id card) |card -1 | -1 snippet
+                            api/target-and-copy! store t |news-expand true "|已复制「联网深挖并挂载焦点子卡」提示词" d!
                       button $ {} (:class-name style/ghost-btn) (:inner-text "|+ 子项")
                         :on-click $ fn (e d!)
                           fn-type $ Fn respo.schema/RespoEvent
@@ -2086,6 +2475,34 @@
                   div
                     {} $ :style $ {} (:font-size |18px) (:font-weight |650) (:color |#18181b) (:line-height |1.38)
                     <> $ :title card
+                  if
+                    or
+                      not $ .blank? $ :date_key card
+                      not $ .blank? $ :source_url card
+                    div
+                      {} $ :style $ {} (:display :flex) (:align-items :center) (:gap |8px) (:flex-wrap :wrap)
+                      if
+                        not $ .blank? $ :date_key card
+                        span
+                          {} $ :class-name style/gray-badge
+                          <> $ str "|日期 " $ :date_key card
+                        span $ {}
+                      if
+                        not $ .blank? $ :source_url card
+                        create-element :a
+                          {}
+                            :href $ :source_url card
+                            :target |_blank
+                            :rel "|noopener noreferrer"
+                            :class-name style/ghost-btn
+                            :style $ {} (:height |22px) (:text-decoration :none)
+                          <> $ str "|↗ 查看原文出处 ("
+                            if
+                              .blank? $ :source_domain card
+                              , "|外部链接" $ :source_domain card
+                            , "|)"
+                        span $ {}
+                    span $ {}
                 div
                   {} $ :class-name $ str-spaced style/pane-scroll-body |stable-scroll
                   if
@@ -2106,7 +2523,7 @@
                       {} $ :class-name style/subdir-box
                       span
                         {} $ :style $ {} (:font-size |12.5px) (:font-weight |600) (:color |#27272a)
-                        <> $ str "|相关延伸节点 (" (count related-list) "|)"
+                        <> $ str "|⇄ 显式关联节点 (" (count related-list) "|)"
                       create-element-list :div
                         {} $ :class-name $ if
                           >= (count related-list) 4
@@ -2119,6 +2536,26 @@
                                   = nid $ :id rel-card
                                 (:none) false
                             render-directory-item-row rel-card (+ r-idx 1) open-depth is-next?
+                    span $ {}
+                  if
+                    not $ empty? resonant-list
+                    div
+                      {} $ :class-name style/subdir-box
+                      span
+                        {} $ :style $ {} (:font-size |12.5px) (:font-weight |600) (:color |#52525b)
+                        <> $ str "|◈ 同标签跨期/跨专题关联追踪 (" (count resonant-list) "|)"
+                      create-element-list :div
+                        {} $ :class-name $ if
+                          >= (count resonant-list) 4
+                          , |subdir-grid-2col |subdir-grid-1col
+                        map-indexed resonant-list $ fn (r-idx res-card)
+                          fn-type $ Fn Number app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                          let
+                              is-next? $ match next-open-opt
+                                (:some nid)
+                                  = nid $ :id res-card
+                                (:none) false
+                            render-directory-item-row res-card (+ r-idx 1) open-depth is-next?
                     span $ {}
                 div
                   {} (:class-name |ai-context-ignore)
@@ -2167,7 +2604,17 @@
                           fn (t)
                             fn-type $ Fn String $ -> Bool
                             ci-includes? t s-filter
-                group-keys $ ordered-group-keys filtered-cols
+                news-cols $ filter filtered-cols $ fn (c)
+                  fn-type $ Fn app.types/CollectionItem $ -> Bool
+                  = (:kind c) |news
+                topic-cols $ filter filtered-cols $ fn (c)
+                  fn-type $ Fn app.types/CollectionItem $ -> Bool
+                  not= (:kind c) |news
+                all-topic-count $ count $ filter (:collections store)
+                  fn (c)
+                    fn-type $ Fn app.types/CollectionItem $ -> Bool
+                    not= (:kind c) |news
+                group-keys $ ordered-group-keys topic-cols
                 filtered-outline $ if (.blank? s-filter) outline-entries $ filter outline-entries
                   fn (entry)
                     fn-type $ Fn app.types/TreeFlatEntry $ -> Bool
@@ -2222,6 +2669,22 @@
                     span $ {}
                 div
                   {}
+                    :class-name $ if (= selected-col |news-hub) (str-spaced style/col-item style/col-item-active) style/col-item
+                    :style $ {} (:border "|1px solid #e4e4e7")
+                      :background-color $ if (= selected-col |news-hub) |#e4e4e7 |#ffffff
+                    :on-click $ fn (e d!)
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn *dispatch-op $ -> Unit
+                        -> Unit
+                      d! $ app.types/Op :select-collection |news-hub
+                  span
+                    {} $ :style $ {} (:font-size |12.5px) (:font-weight |600)
+                    <> "|📰 每日简报总览"
+                  span
+                    {} $ :style $ {} (:font-size |11px) (:color |#52525b) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
+                    <> $ str $ :news_items (:stats store)
+                div
+                  {}
                     :class-name $ if (= selected-col |all) (str-spaced style/col-item style/col-item-active) style/col-item
                     :style $ {} (:border "|1px solid #e4e4e7")
                       :background-color $ if (= selected-col |all) |#e4e4e7 |#ffffff
@@ -2232,10 +2695,45 @@
                       d! $ app.types/Op :select-collection |all
                   span
                     {} $ :style $ {} (:font-size |12.5px) (:font-weight |600)
-                    <> "|⊞ 全部话题总目录"
+                    <> "|⊞ 知识专题总目录"
                   span
                     {} $ :style $ {} (:font-size |11px) (:color |#52525b) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
-                    <> $ str $ count (:collections store)
+                    <> $ str all-topic-count
+                if
+                  not $ empty? news-cols
+                  div
+                    {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |2px) (:padding-top |2px)
+                    div
+                      {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:padding "|0 4px")
+                      span
+                        {} $ :style $ {} (:font-size |11px) (:font-weight |600) (:color |#71717a)
+                        <> $ str "|新闻分类频道 (" (count news-cols) "|)"
+                    create-element-list :div
+                      {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |2px)
+                      map news-cols $ fn (nc)
+                        fn-type $ Fn app.types/CollectionItem $ -> (JsNullish respo.schema/ChildNode)
+                        let
+                            active? $ = selected-col $ :id nc
+                          div
+                            {}
+                              :class-name $ if active? (str-spaced style/col-item style/col-item-active) style/col-item
+                              :style $ {} $ :height |27px
+                              :on-click $ fn (e d!)
+                                fn-type $ Fn respo.schema/RespoEvent
+                                  Fn *dispatch-op $ -> Unit
+                                  -> Unit
+                                d! $ app.types/Op :select-collection $ :id nc
+                            span
+                              {} $ :style $ {} (:font-size |12px)
+                                :font-weight $ if active? |600 |450
+                                :white-space :nowrap
+                                :overflow :hidden
+                                :text-overflow :ellipsis
+                              <> $ :title nc
+                            span
+                              {} $ :style $ {} (:font-size |10.5px) (:color |#71717a) (:flex-shrink |0) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
+                              <> $ str $ :card_count nc
+                  span $ {}
                 div
                   {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:padding "|2px 4px 0")
                   span
@@ -2256,7 +2754,7 @@
                   map group-keys $ fn (gk)
                     fn-type $ Fn String $ -> (JsNullish respo.schema/ChildNode)
                     let
-                        group-cols $ filter filtered-cols $ fn (c)
+                        group-cols $ filter topic-cols $ fn (c)
                           fn-type $ Fn app.types/CollectionItem $ -> Bool
                           = (collection-group-key c) gk
                         default-collapsed? $ and (not= gk |pinned) (not= gk active-gk)
@@ -2312,7 +2810,8 @@
                                   span
                                     {} $ :style $ {} (:font-size |10.5px) (:color |#71717a) (:flex-shrink |0) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
                                     <> $ str $ :card_count col
-                if (= selected-col |all)
+                if
+                  or (= selected-col |all) (= selected-col |news-hub)
                   span $ {}
                   div
                     {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |4px) (:flex |1)
@@ -2440,10 +2939,21 @@
                     span $ {}
                   button $ {}
                     :class-name $ if
+                      = (:selected-collection store) |news-hub
+                      str-spaced style/ghost-btn style/pill-btn-selected
+                      , style/ghost-btn
+                    :inner-text "|每日简报"
+                    :on-click $ fn (e d!)
+                      fn-type $ Fn respo.schema/RespoEvent
+                        Fn *dispatch-op $ -> Unit
+                        -> Unit
+                      d! $ app.types/Op :select-collection |news-hub
+                  button $ {}
+                    :class-name $ if
                       = (:selected-collection store) |all
                       str-spaced style/ghost-btn style/pill-btn-selected
                       , style/ghost-btn
-                    :inner-text "|全部话题"
+                    :inner-text "|知识专题"
                     :on-click $ fn (e d!)
                       fn-type $ Fn respo.schema/RespoEvent
                         Fn *dispatch-op $ -> Unit
@@ -2629,7 +3139,19 @@
             let
                 q $ .trim $ :search-query store
                 searching? $ not $ .blank? q
-                items $ if searching? filtered-flat $ root-cards-of scoped-cards
+                is-news-col? $ match active-col-opt
+                  (:some col)
+                    = (:kind col) |news
+                  (:none) false
+                roots $ root-cards-of scoped-cards
+                news-children $ filter scoped-cards $ fn (c)
+                  fn-type $ Fn app.types/CardItem $ -> Bool
+                  any? roots $ fn (r)
+                    fn-type $ Fn app.types/CardItem $ -> Bool
+                    = (:id r) (:parent_id c)
+                items $ if searching? filtered-flat $ if
+                  and is-news-col? $ not $ empty? news-children
+                  , news-children roots
                 trail $ :pane-trail store
                 first-open-opt $ first trail
               div
@@ -2666,7 +3188,10 @@
         'render-topics-hub-stage $ %{} 'CodeEntry
           :code $ quote $ defn render-topics-hub-stage (store filtered-flat)
             let
-                all-cols $ :collections store
+                all-cols $ filter (:collections store)
+                  fn (c)
+                    fn-type $ Fn app.types/CollectionItem $ -> Bool
+                    not= (:kind c) |news
                 selected-dom $ :selected-domain store
                 q $ .trim $ :search-query store
                 searching? $ not $ .blank? q
@@ -2868,10 +3393,47 @@
                     (:some _) false
           :schema $ quote $ Fn (List app.types/CardItem)
             -> $ List app.types/CardItem
+        'shared-tag-count $ %{} 'CodeEntry
+          :code $ quote $ defn shared-tag-count (tags-a tags-b)
+            foldl tags-a 0 $ fn (acc ta)
+              fn-type $ Fn Number String $ -> Number
+              if (is-generic-tag? ta) acc $ let
+                  tal $ ascii-lower $ .trim ta
+                  hit? $ any? tags-b $ fn (tb)
+                    fn-type $ Fn String $ -> Bool
+                    =
+                      ascii-lower $ .trim tb
+                      , tal
+                if hit? (+ acc 1) acc
+          :schema $ quote $ Fn (List String) (List String) (-> Number)
         'short-chapter-label $ %{} 'CodeEntry
           :code $ quote $ defn short-chapter-label (title)
             -> title (.replace "| (1/2)" |) (.replace "| (1/3)" |) (.replace "| (1/4)" |) (.replace "| (1/5)" |) (.replace "| (1/6)" |) (.replace "| (1/7)" |) (.replace "| (1/8)" |)
           :schema $ quote $ Fn String (-> String)
+        'tag-resonant-cards-of $ %{} 'CodeEntry
+          :code $ quote $ defn tag-resonant-cards-of (all-cards card explicit-related)
+            let
+                cid $ :id card
+                pid $ :parent_id card
+                my-tags $ :tags card
+                candidates $ filter all-cards $ fn (other)
+                  fn-type $ Fn app.types/CardItem $ -> Bool
+                  let
+                      oid $ :id other
+                      is-explicit? $ any? explicit-related $ fn (r)
+                        fn-type $ Fn app.types/CardItem $ -> Bool
+                        = (:id r) oid
+                    and (not= oid cid) (not= oid pid)
+                      not= (:parent_id other) cid
+                      not is-explicit?
+                      >
+                        shared-tag-count my-tags $ :tags other
+                        , 0
+              slice candidates 0 $ Some $ if
+                > (count candidates) 6
+                , 6 (count candidates)
+          :schema $ quote $ Fn (List app.types/CardItem) app.types/CardItem (List app.types/CardItem)
+            -> $ List app.types/CardItem
         'topic-group-title $ %{} 'CodeEntry
           :code $ quote $ defn topic-group-title (group-key)
             cond
@@ -2916,6 +3478,25 @@
                       = x gk
                   if exists? acc $ conj acc gk
           :schema $ quote $ Fn (List app.types/CollectionItem)
+            -> $ List String
+        'unique-sorted-dates $ %{} 'CodeEntry
+          :code $ quote $ defn unique-sorted-dates (cards)
+            let
+                raw $ foldl cards ([])
+                  fn (acc c)
+                    fn-type $ Fn (List String) app.types/CardItem $ -> (List String)
+                    let
+                        dk $ .trim $ :date_key c
+                        seen? $ any? acc $ fn (x)
+                          fn-type $ Fn String $ -> Bool
+                          = x dk
+                      if
+                        or (.blank? dk) seen?
+                        , acc $ conj acc dk
+              .sort raw $ fn (a b)
+                fn-type $ Fn String String $ -> Number
+                .compare b a
+          :schema $ quote $ Fn (List app.types/CardItem)
             -> $ List String
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.comp.container $ :require
@@ -3031,15 +3612,15 @@
           :schema $ quote app.types/NewCardForm
         'default-col-form $ %{} 'CodeEntry
           :code $ quote $ def default-col-form
-            app.types/NewCollectionForm :open? false :title | :topic |mathematics :summary | :tags |
+            app.types/NewCollectionForm :open? false :title | :topic |general :kind |topic :summary | :tags |
           :schema $ quote app.types/NewCollectionForm
         'empty-stats $ %{} 'CodeEntry
           :code $ quote $ def empty-stats
-            app.types/StatsItem :total_collections 0 :total_cards 0 :root_cards 0 :note_cards 0 :image_cards 0 :video_cards 0 :frame_cards 0 :link_cards 0 :deck_cards 0
+            app.types/StatsItem :total_collections 0 :news_channels 0 :total_cards 0 :news_items 0 :root_cards 0 :note_cards 0 :image_cards 0 :video_cards 0 :frame_cards 0 :link_cards 0 :deck_cards 0
           :schema $ quote app.types/StatsItem
         'store $ %{} 'CodeEntry
           :code $ quote $ def store
-            app.types/Store :states ({}) :revision 0 :collections ([]) :cards ([]) :stats empty-stats :data-dir |.local-data :selected-collection |all :selected-domain |all :active-card-id None :pane-trail ([]) :nav-history ([]) :selected-kind |all :search-query | :layout-mode |tree :sidebar-open? true :sidebar-filter | :collapsed-groups ({}) :wide-panes ({}) :expanded-media ({}) :auto-sync? true :loading? false :notice | :focused-card-id None :frame-nonces ({}) :slide-indices ({}) :deck-modes ({}) :col-form default-col-form :card-form default-card-form :ai-target default-ai-target
+            app.types/Store :states ({}) :revision 0 :collections ([]) :cards ([]) :stats empty-stats :data-dir |.local-data :selected-collection |all :selected-domain |all :selected-news-date |all :active-card-id None :pane-trail ([]) :nav-history ([]) :selected-kind |all :search-query | :layout-mode |tree :sidebar-open? true :sidebar-filter | :collapsed-groups ({}) :wide-panes ({}) :expanded-media ({}) :auto-sync? true :loading? false :notice | :focused-card-id None :frame-nonces ({}) :slide-indices ({}) :deck-modes ({}) :col-form default-col-form :card-form default-card-form :ai-target default-ai-target
           :schema $ quote app.types/Store
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.schema
@@ -3190,6 +3771,9 @@
             :question String
             :notes String
             :sort_order Number
+            :date_key String
+            :source_url String
+            :source_domain String
             :child_count Number
             :title String
             :source_agent String
@@ -3212,7 +3796,7 @@
             :updated_at_ms Number
           :schema $ quote StructDef
         'CollectionItem $ %{} 'CodeEntry
-          :code $ quote $ defstruct CollectionItem (:id String) (:title String) (:summary String) (:topic String)
+          :code $ quote $ defstruct CollectionItem (:id String) (:title String) (:summary String) (:topic String) (:kind String)
             :tags $ List String
             :status String
             :card_count Number
@@ -3238,7 +3822,7 @@
             :excerpt $ Option String
           :schema $ quote StructDef
         'CreateCollectionWire $ %{} 'CodeEntry
-          :code $ quote $ defstruct CreateCollectionWire (:title String) (:topic String) (:summary String)
+          :code $ quote $ defstruct CreateCollectionWire (:title String) (:topic String) (:kind String) (:summary String)
             :tags $ List String
             :status String
           :schema $ quote StructDef
@@ -3249,7 +3833,7 @@
           :code $ quote $ defstruct NewCardForm (:open? Bool) (:parent-id String) (:kind String) (:title String) (:question String) (:content String) (:notes String) (:extra String) (:tags String) (:height-px Number)
           :schema $ quote StructDef
         'NewCollectionForm $ %{} 'CodeEntry
-          :code $ quote $ defstruct NewCollectionForm (:open? Bool) (:title String) (:topic String) (:summary String) (:tags String)
+          :code $ quote $ defstruct NewCollectionForm (:open? Bool) (:title String) (:topic String) (:kind String) (:summary String) (:tags String)
           :schema $ quote StructDef
         'Op $ %{} 'CodeEntry
           :code $ quote $ defenum Op
@@ -3259,7 +3843,9 @@
             :apply-workspace app.types/WorkspacePayload
             :select-collection String
             :select-domain String
+            :select-news-date String
             :navigate-card $ Option String
+            :open-pair String String
             :navigate-back
             :open-at-depth Number String
             :close-from-depth Number
@@ -3315,7 +3901,7 @@
           :code $ quote $ defunion StateValue Bool Number String Tag (Option app.types/StateValue) (List app.types/StateValue) (Map app.types/CursorKey app.types/StateValue)
           :schema $ quote UnionDef
         'StatsItem $ %{} 'CodeEntry
-          :code $ quote $ defstruct StatsItem (:total_collections Number) (:total_cards Number) (:root_cards Number) (:note_cards Number) (:image_cards Number) (:video_cards Number) (:frame_cards Number) (:link_cards Number) (:deck_cards Number)
+          :code $ quote $ defstruct StatsItem (:total_collections Number) (:news_channels Number) (:total_cards Number) (:news_items Number) (:root_cards Number) (:note_cards Number) (:image_cards Number) (:video_cards Number) (:frame_cards Number) (:link_cards Number) (:deck_cards Number)
           :schema $ quote StructDef
         'StatusWire $ %{} 'CodeEntry
           :code $ quote $ defstruct StatusWire (:status String)
@@ -3330,6 +3916,7 @@
             :data-dir String
             :selected-collection String
             :selected-domain String
+            :selected-news-date String
             :active-card-id $ Option String
             :pane-trail $ List String
             :nav-history $ List String
@@ -3422,6 +4009,13 @@
               = (:id c) cid
           :schema $ quote $ Fn (List app.types/CardItem) String
             -> $ Option app.types/CardItem
+        'lookup-collection $ %{} 'CodeEntry
+          :code $ quote $ defn lookup-collection (cols cid)
+            find cols $ fn (c)
+              fn-type $ Fn app.types/CollectionItem $ -> Bool
+              = (:id c) cid
+          :schema $ quote $ Fn (List app.types/CollectionItem) String
+            -> $ Option app.types/CollectionItem
         'updater $ %{} 'CodeEntry
           :code $ quote $ defn updater (store op op-id op-time)
             match op
@@ -3440,7 +4034,7 @@
                       fn-type $ Fn app.types/CollectionItem $ -> Bool
                       = (:id c) cur-col
                     next-col $ if
-                      or (= cur-col |all) col-exists?
+                      or (= cur-col |all) (= cur-col |news-hub) col-exists?
                       , cur-col |all
                     valid-trail $ filter (:pane-trail store)
                       fn (cid)
@@ -3460,20 +4054,37 @@
                     assoc :active-card-id valid-active
                     assoc :loading? false
               (:select-collection cid)
-                if (= cid |all)
-                  -> store (assoc :selected-collection |all) (assoc :active-card-id None)
+                if
+                  or (= cid |all) (= cid |news-hub)
+                  -> store (assoc :selected-collection cid) (assoc :selected-news-date |all) (assoc :active-card-id None)
                     assoc :pane-trail $ []
                     assoc :nav-history $ []
                     assoc :layout-mode |tree
                   let
-                      root-opt $ first-root-card-id (:cards store) cid
+                      is-news-col? $ match
+                        lookup-collection (:collections store) cid
+                        (:some col)
+                          = (:kind col) |news
+                        (:none) false
+                      root-opt $ if is-news-col? None $ first-root-card-id (:cards store) cid
                       init-trail $ match root-opt
                         (:some rid) ([] rid)
                         (:none) ([])
-                    -> store (assoc :selected-collection cid) (assoc :active-card-id root-opt) (assoc :pane-trail init-trail)
+                    -> store (assoc :selected-collection cid) (assoc :selected-news-date |all) (assoc :active-card-id root-opt) (assoc :pane-trail init-trail)
                       assoc :nav-history $ []
                       assoc :layout-mode |tree
               (:select-domain dom) (assoc store :selected-domain dom)
+              (:select-news-date dk) (assoc store :selected-news-date dk)
+              (:open-pair first-id second-id)
+                let
+                    next-col $ match
+                      lookup-card (:cards store) first-id
+                      (:some c) (:collection_id c)
+                      (:none) (:selected-collection store)
+                  -> store (assoc :selected-collection next-col)
+                    assoc :pane-trail $ [] first-id second-id
+                    assoc :active-card-id $ Some second-id
+                    assoc :layout-mode |tree
               (:navigate-card target-opt)
                 match target-opt
                   (:none)
@@ -3588,6 +4199,7 @@
                         = field |title
                         assoc f :title val
                       (= field |topic) (assoc f :topic val)
+                      (= field |kind) (assoc f :kind val)
                       (= field |summary) (assoc f :summary val)
                       (= field |tags) (assoc f :tags val)
                       true f
@@ -3645,6 +4257,7 @@
                 s7 $ updater s6 (app.types/Op :edit-ai-note "|做成交互演示") |t7 7
                 s8 $ updater s7 (app.types/Op :select-domain |mathematics) |t8 8
                 s9 $ updater s8 (app.types/Op :set-topic-group-collapsed |physics true) |t9 9
+                s10 $ updater s9 (app.types/Op :open-pair |news-item-1 |news-point-1) |t10 10
               assert=
                 count $ :pane-trail s3
                 , 3
@@ -3662,5 +4275,6 @@
                   get (:collapsed-groups s9) |physics
                   , false
                 , true
+              assert= (:pane-trail s10) ([] |news-item-1 |news-point-1)
       :ns $ %{} 'NsEntry $ :code
         quote $ ns app.updater $ :require (app.schema :as schema)

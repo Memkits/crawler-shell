@@ -1,6 +1,7 @@
 mod client;
 mod lecture;
 mod model;
+mod news;
 mod seed;
 mod server;
 mod store;
@@ -19,7 +20,12 @@ use crate::model::{
     AttachVideoReq, CardTreeNodeDto, CreateCardReq, CreateCollectionReq, LinkCardReq,
     SetUiFocusReq, SlideDeckFileSpec, UiFocusDto,
 };
-use crate::store::{DataLayout, Store, generate_id};
+use crate::news::{
+    NewsChannelCmd, NewsCmd, NewsDigestCmd, NewsItemCmd, date_digest_card_id, date_sort_order,
+    ensure_date_digest, list_news_channels, list_news_digests, list_news_items,
+    normalize_date_key, register_news_channel, resolve_optional_markdown, search_news_and_graph,
+};
+use crate::store::{DataLayout, Store, generate_id, sanitize_slug};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -86,6 +92,12 @@ enum Commands {
         action: LectureCmd,
     },
 
+    /// Manage daily news channels, date digests, short news items, focal deep-dives, and associative search
+    News {
+        #[command(subcommand)]
+        action: NewsCmd,
+    },
+
     /// Read or clear the UI selection / node currently targeted by the user in the browser
     Focus {
         #[command(subcommand)]
@@ -130,6 +142,9 @@ enum CollectionCmd {
         summary: String,
         #[arg(long, default_value = "general")]
         topic: String,
+        /// Collection kind: `topic` (long-term knowledge topic) or `news` (daily news briefing channel)
+        #[arg(long)]
+        kind: Option<String>,
         #[arg(long, value_delimiter = ',')]
         tags: Vec<String>,
         #[arg(long, default_value = "active")]
@@ -173,6 +188,12 @@ struct CardMetaArgs {
     /// Sibling display order (smaller numbers appear first, e.g. 10, 20, 30)
     #[arg(long, default_value_t = 0)]
     order: i64,
+    /// Optional `YYYY-MM-DD` date anchor (used for daily news digests & items)
+    #[arg(long)]
+    date: Option<String>,
+    /// Optional external reference / source URL attached to the card
+    #[arg(long)]
+    source_url: Option<String>,
     /// Producer agent identifier
     #[arg(long, default_value = "agent")]
     agent: String,
@@ -219,6 +240,13 @@ enum CardCmd {
     /// Get full details of a single card
     Get { id: String },
 
+    /// Query associative neighborhood of a card (explicit bidirectional links, focal children, and shared-tag resonances)
+    Related {
+        id: String,
+        #[arg(long, default_value_t = 12)]
+        limit: usize,
+    },
+
     /// Update parent, cross-links, guiding question, notes, or sort order on an existing card
     Link {
         /// Card ID to update
@@ -229,6 +257,9 @@ enum CardCmd {
         /// Replace related card IDs (comma-separated)
         #[arg(long, value_delimiter = ',')]
         related: Option<Vec<String>>,
+        /// Append related card IDs idempotently without clearing existing links (comma-separated)
+        #[arg(long, value_delimiter = ',')]
+        add_related: Option<Vec<String>>,
         /// Update guiding question
         #[arg(long)]
         question: Option<String>,
@@ -241,6 +272,12 @@ enum CardCmd {
         /// Update sibling sort order
         #[arg(long)]
         order: Option<i64>,
+        /// Update `YYYY-MM-DD` date key
+        #[arg(long)]
+        date: Option<String>,
+        /// Update primary external source URL
+        #[arg(long)]
+        source_url: Option<String>,
     },
 
     /// Add or upsert a text / Markdown concept note card
@@ -416,6 +453,12 @@ fn format_focus_prompt(f: &UiFocusDto) -> String {
     if !f.user_note.is_empty() {
         lines.push(format!("- 处理要求: {}", f.user_note));
     }
+    if f.mode == "news-expand" {
+        lines.push(format!(
+            "- 建议执行: 围绕上述选中焦点联网搜索补充背景，并用 `./bin/crawler-shell --json news expand --item \"{}\" --point \"...\" --takeaway \"...\" --markdown-file /tmp/expand.md` 挂载焦点深挖卡片（同时可通过 `./bin/crawler-shell --json news search \"...\"` 查找并传入 `--related` 关联已有卡片）",
+            f.card_id
+        ));
+    }
     lines.push(format!(
         "- 查看详情: `./bin/crawler-shell --json card get \"{}\"`",
         f.card_id
@@ -533,9 +576,11 @@ fn run_cli_blocking(
                     health.schema_revision, health.schema_hash
                 );
                 println!(
-                    "  collections: {} | cards: {} (roots={}, deck={}, video={}, frame={}, note={}, image={}, link={})",
+                    "  collections: {} (news_channels={}) | cards: {} (news_items={}, roots={}, deck={}, video={}, frame={}, note={}, image={}, link={})",
                     snap.stats.total_collections,
+                    snap.stats.news_channels,
                     snap.stats.total_cards,
+                    snap.stats.news_items,
                     snap.stats.root_cards,
                     snap.stats.deck_cards,
                     snap.stats.video_cards,
@@ -566,7 +611,8 @@ fn run_cli_blocking(
                     } else {
                         for c in items {
                             println!(
-                                "[{}] {} ({}) — {} roots / {} total cards | topic={} | tags={}",
+                                "[{}:{}] {} ({}) — {} roots / {} total cards | topic={} | tags={}",
+                                c.kind,
                                 c.status,
                                 c.id,
                                 c.title,
@@ -584,6 +630,7 @@ fn run_cli_blocking(
                 title,
                 summary,
                 topic,
+                kind,
                 tags,
                 status,
             } => {
@@ -592,6 +639,7 @@ fn run_cli_blocking(
                     title,
                     summary,
                     topic,
+                    kind,
                     tags,
                     status: Some(status),
                 })?;
@@ -659,6 +707,12 @@ fn run_cli_blocking(
                 print_out(as_json, &card, |c| {
                     println!("Card: {} ({})", c.title, c.id);
                     println!("  collection: {}", c.collection_id);
+                    if !c.date_key.is_empty() {
+                        println!("  date:       {}", c.date_key);
+                    }
+                    if !c.source_url.is_empty() {
+                        println!("  source_url: {}", c.source_url);
+                    }
                     println!(
                         "  parent:     {}",
                         if c.parent_id.is_empty() {
@@ -678,14 +732,48 @@ fn run_cli_blocking(
                     }
                 });
             }
+            CardCmd::Related { id, limit } => {
+                let assoc = client.card_associations(&id, limit)?;
+                print_out(as_json, &assoc, |a| {
+                    println!(
+                        "Associations for '{}' ({}) [collection={}]:",
+                        a.target_id, a.target_title, a.collection_id
+                    );
+                    println!("  Explicit links ({}):", a.explicit_links.len());
+                    for m in &a.explicit_links {
+                        println!(
+                            "    - [{}] {} — {} ({})",
+                            m.relation, m.card.id, m.card.title, m.collection_title
+                        );
+                    }
+                    println!("  Direct focal sub-cards ({}):", a.children.len());
+                    for ch in &a.children {
+                        println!("    - {} — {}", ch.id, ch.title);
+                    }
+                    println!("  Tag & concept resonances ({}):", a.tag_resonances.len());
+                    for m in &a.tag_resonances {
+                        println!(
+                            "    - [score={}] {} — {} ({}) [tags: {}]",
+                            m.score,
+                            m.card.id,
+                            m.card.title,
+                            m.collection_title,
+                            m.shared_tags.join(",")
+                        );
+                    }
+                });
+            }
             CardCmd::Link {
                 id,
                 parent,
                 related,
+                add_related,
                 question,
                 notes,
                 notes_file,
                 order,
+                date,
+                source_url,
             } => {
                 let resolved_notes = if let Some(path) = notes_file {
                     Some(
@@ -702,9 +790,12 @@ fn run_cli_blocking(
                         parent_id: parent,
                         clear_parent,
                         related_ids: related,
+                        add_related_ids: add_related,
                         question,
                         notes: resolved_notes,
                         sort_order: order,
+                        date_key: date,
+                        source_url,
                     },
                 )?;
                 print_out(as_json, &updated, |c| {
@@ -738,6 +829,8 @@ fn run_cli_blocking(
                     question: meta.question,
                     notes,
                     sort_order: Some(meta.order),
+                    date_key: meta.date,
+                    source_url: meta.source_url,
                     title: meta.title,
                     source_agent: Some(meta.agent),
                     tags: meta.tags,
@@ -782,6 +875,8 @@ fn run_cli_blocking(
                     question: meta.question,
                     notes,
                     sort_order: Some(meta.order),
+                    date_key: meta.date,
+                    source_url: meta.source_url,
                     title: meta.title,
                     source_agent: Some(meta.agent),
                     tags: meta.tags,
@@ -834,6 +929,8 @@ fn run_cli_blocking(
                     question: meta.question,
                     notes,
                     sort_order: Some(meta.order),
+                    date_key: meta.date,
+                    source_url: meta.source_url,
                     title: meta.title,
                     source_agent: Some(meta.agent),
                     tags: meta.tags,
@@ -908,6 +1005,8 @@ fn run_cli_blocking(
                     question: meta.question,
                     notes,
                     sort_order: Some(meta.order),
+                    date_key: meta.date,
+                    source_url: meta.source_url,
                     title: meta.title,
                     source_agent: Some(meta.agent),
                     tags: meta.tags,
@@ -993,6 +1092,8 @@ fn run_cli_blocking(
                     question: meta.question,
                     notes,
                     sort_order: Some(meta.order),
+                    date_key: meta.date,
+                    source_url: meta.source_url,
                     title: meta.title,
                     source_agent: Some(meta.agent),
                     tags: meta.tags,
@@ -1034,6 +1135,8 @@ fn run_cli_blocking(
                     question: meta.question,
                     notes,
                     sort_order: Some(meta.order),
+                    date_key: meta.date,
+                    source_url: meta.source_url,
                     title: meta.title,
                     source_agent: Some(meta.agent),
                     tags: meta.tags,
@@ -1174,6 +1277,325 @@ fn run_cli_blocking(
                     );
                     for c in &r.collections_touched {
                         println!("  * collection: {c}");
+                    }
+                });
+            }
+        },
+
+        Commands::News { action } => match action {
+            NewsCmd::Channel { action: ch_act } => match ch_act {
+                NewsChannelCmd::List => {
+                    let channels = list_news_channels(&client)?;
+                    print_out(as_json, &channels, |items| {
+                        if items.is_empty() {
+                            println!("No news channels registered yet (use `crawler-shell news channel register`).");
+                        } else {
+                            for c in items {
+                                println!(
+                                    "[{}] {} ({}) — {} date issues / {} total cards | topic={} | tags={}",
+                                    c.status,
+                                    c.id,
+                                    c.title,
+                                    c.root_count,
+                                    c.card_count,
+                                    c.topic,
+                                    c.tags.join(",")
+                                );
+                            }
+                        }
+                    });
+                }
+                NewsChannelCmd::Register {
+                    id,
+                    title,
+                    topic,
+                    summary,
+                    tags,
+                    pinned,
+                } => {
+                    let ch = register_news_channel(&client, id, title, topic, summary, tags, pinned)?;
+                    print_out(as_json, &ch, |c| {
+                        println!(
+                            "Registered news channel '{}' ({}) [topic={}, status={}]",
+                            c.id, c.title, c.topic, c.status
+                        );
+                    });
+                }
+            },
+
+            NewsCmd::Digest { action: dig_act } => match dig_act {
+                NewsDigestCmd::List { channel, date } => {
+                    let digests = list_news_digests(&client, channel.as_deref(), date.as_deref())?;
+                    print_out(as_json, &digests, |items| {
+                        if items.is_empty() {
+                            println!("No news digests found.");
+                        } else {
+                            for d in items {
+                                println!(
+                                    "[{}] {} ({}) — {} items | {}",
+                                    d.date_key, d.id, d.channel_title, d.item_count, d.summary
+                                );
+                            }
+                        }
+                    });
+                }
+                NewsDigestCmd::Upsert {
+                    channel,
+                    date,
+                    title,
+                    summary,
+                    markdown,
+                    tags,
+                    agent,
+                } => {
+                    let dk = normalize_date_key(date.as_deref())?;
+                    let ch_clean = sanitize_slug(&channel);
+                    let cols = client.list_collections()?;
+                    let ch_meta = cols
+                        .into_iter()
+                        .find(|c| c.id == ch_clean)
+                        .ok_or_else(|| {
+                            format!(
+                                "news channel '{ch_clean}' does not exist; register it first with `news channel register`"
+                            )
+                        })?;
+                    let digest_id = date_digest_card_id(&ch_clean, &dk);
+                    let eff_title = title
+                        .map(|t| t.trim().to_owned())
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or_else(|| format!("{dk} · {}", ch_meta.title));
+                    let eff_summary = if summary.trim().is_empty() {
+                        format!("{dk} · {} 每日精选简报", ch_meta.title)
+                    } else {
+                        summary.trim().to_owned()
+                    };
+                    let eff_md = if markdown.trim().is_empty() {
+                        eff_summary.clone()
+                    } else {
+                        markdown
+                    };
+                    let mut tag_vec = tags;
+                    if !tag_vec.iter().any(|t| t == "daily-digest") {
+                        tag_vec.push("daily-digest".into());
+                    }
+                    let card = client.create_card(CreateCardReq {
+                        id: Some(digest_id),
+                        collection_id: ch_clean,
+                        parent_id: None,
+                        related_ids: Vec::new(),
+                        question: Some(eff_summary),
+                        notes: None,
+                        sort_order: Some(date_sort_order(&dk)),
+                        date_key: Some(dk.clone()),
+                        source_url: None,
+                        title: eff_title,
+                        source_agent: Some(agent),
+                        tags: tag_vec,
+                        pinned: false,
+                        kind: "note".into(),
+                        markdown: Some(eff_md),
+                        media_rel_path: None,
+                        poster_rel_path: None,
+                        caption: None,
+                        alt_text: None,
+                        frame_rel_path: None,
+                        inline_html: None,
+                        height_px: None,
+                        summary: None,
+                        link_url: None,
+                        domain: None,
+                        excerpt: None,
+                        slides: None,
+                    })?;
+                    print_out(as_json, &card, |c| {
+                        println!(
+                            "Upserted daily digest '{}' [date={}, channel={}]",
+                            c.id, c.date_key, c.collection_id
+                        );
+                    });
+                }
+            },
+
+            NewsCmd::Item { action: item_act } => match item_act {
+                NewsItemCmd::List { channel, date } => {
+                    let items = list_news_items(&client, channel.as_deref(), date.as_deref())?;
+                    print_out(as_json, &items, |list| {
+                        if list.is_empty() {
+                            println!("No news items found.");
+                        } else {
+                            for c in list {
+                                println!(
+                                    "[{} | {}] {} — {} (deep_points={}, related={})",
+                                    c.date_key,
+                                    c.collection_id,
+                                    c.id,
+                                    c.title,
+                                    c.child_count,
+                                    c.related_ids.len()
+                                );
+                                if !c.question.is_empty() {
+                                    println!("    {}", c.question);
+                                }
+                            }
+                        }
+                    });
+                }
+                NewsItemCmd::Add {
+                    channel,
+                    date,
+                    id,
+                    title,
+                    takeaway,
+                    url,
+                    markdown,
+                    markdown_file,
+                    related,
+                    tags,
+                    order,
+                    pinned,
+                    agent,
+                } => {
+                    let dk = normalize_date_key(date.as_deref())?;
+                    let ch_clean = sanitize_slug(&channel);
+                    let digest = ensure_date_digest(&client, &ch_clean, &dk, &agent)?;
+                    let body = resolve_optional_markdown(markdown, markdown_file, &takeaway)?;
+                    let item_id = id
+                        .map(|s| sanitize_slug(&s))
+                        .unwrap_or_else(|| generate_id(&format!("{ch_clean}-{}", dk.replace('-', ""))));
+                    let created = client.create_card(CreateCardReq {
+                        id: Some(item_id),
+                        collection_id: ch_clean,
+                        parent_id: Some(digest.id),
+                        related_ids: related,
+                        question: Some(takeaway),
+                        notes: None,
+                        sort_order: Some(order),
+                        date_key: Some(dk),
+                        source_url: url,
+                        title,
+                        source_agent: Some(agent),
+                        tags,
+                        pinned,
+                        kind: "note".into(),
+                        markdown: Some(body),
+                        media_rel_path: None,
+                        poster_rel_path: None,
+                        caption: None,
+                        alt_text: None,
+                        frame_rel_path: None,
+                        inline_html: None,
+                        height_px: None,
+                        summary: None,
+                        link_url: None,
+                        domain: None,
+                        excerpt: None,
+                        slides: None,
+                    })?;
+                    print_out(as_json, &created, |c| {
+                        println!(
+                            "Added news item '{}' under digest '{}' [date={}, channel={}]",
+                            c.id, c.parent_id, c.date_key, c.collection_id
+                        );
+                    });
+                }
+            },
+
+            NewsCmd::Expand {
+                item,
+                id,
+                point,
+                takeaway,
+                url,
+                markdown,
+                markdown_file,
+                related,
+                tags,
+                order,
+                agent,
+            } => {
+                let parent_card = client.get_card(&item)?;
+                let body = resolve_optional_markdown(markdown, markdown_file, &takeaway)?;
+                let exp_id = id
+                    .map(|s| sanitize_slug(&s))
+                    .unwrap_or_else(|| generate_id(&format!("{}-pt", sanitize_slug(&item))));
+                let created = client.create_card(CreateCardReq {
+                    id: Some(exp_id),
+                    collection_id: parent_card.collection_id.clone(),
+                    parent_id: Some(parent_card.id),
+                    related_ids: related,
+                    question: Some(takeaway),
+                    notes: None,
+                    sort_order: Some(order),
+                    date_key: if parent_card.date_key.is_empty() {
+                        None
+                    } else {
+                        Some(parent_card.date_key)
+                    },
+                    source_url: url,
+                    title: point,
+                    source_agent: Some(agent),
+                    tags,
+                    pinned: false,
+                    kind: "note".into(),
+                    markdown: Some(body),
+                    media_rel_path: None,
+                    poster_rel_path: None,
+                    caption: None,
+                    alt_text: None,
+                    frame_rel_path: None,
+                    inline_html: None,
+                    height_px: None,
+                    summary: None,
+                    link_url: None,
+                    domain: None,
+                    excerpt: None,
+                    slides: None,
+                })?;
+                print_out(as_json, &created, |c| {
+                    println!(
+                        "Attached focal deep-dive '{}' under '{}' [related={}]",
+                        c.id,
+                        c.parent_id,
+                        c.related_ids.join(",")
+                    );
+                });
+            }
+
+            NewsCmd::Search {
+                query,
+                channel,
+                date,
+                news_only,
+                limit,
+            } => {
+                let hits = search_news_and_graph(
+                    &client,
+                    &query,
+                    channel.as_deref(),
+                    date.as_deref(),
+                    news_only,
+                    limit,
+                )?;
+                print_out(as_json, &hits, |list| {
+                    if list.is_empty() {
+                        println!("No matches for '{query}'.");
+                    } else {
+                        for m in list {
+                            let date_tag = if m.card.date_key.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" · {}", m.card.date_key)
+                            };
+                            println!(
+                                "[score={:<2} | {}:{}{}] {} — {}",
+                                m.score,
+                                m.collection_kind,
+                                m.card.collection_id,
+                                date_tag,
+                                m.card.id,
+                                m.card.title
+                            );
+                        }
                     }
                 });
             }

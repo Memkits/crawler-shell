@@ -29,6 +29,18 @@ impl CollectionStatus {
     }
 }
 
+fn default_collection_kind() -> String {
+    "topic".to_owned()
+}
+
+pub fn normalize_collection_kind(raw: &str) -> String {
+    if raw.trim().eq_ignore_ascii_case("news") {
+        "news".to_owned()
+    } else {
+        "topic".to_owned()
+    }
+}
+
 /// UnionID native product type for `collections` table
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CollectionRow {
@@ -40,6 +52,8 @@ pub struct CollectionRow {
     pub status: CollectionStatus,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    #[serde(default = "default_collection_kind")]
+    pub kind: String,
 }
 
 /// UnionID native product type for `SlideItem` (`m0003_slides_and_video`)
@@ -104,6 +118,10 @@ pub struct CardRow {
     pub question: String,
     pub notes: String,
     pub sort_order: i64,
+    #[serde(default)]
+    pub date_key: String,
+    #[serde(default)]
+    pub source_url: String,
 }
 
 // ============================================================================
@@ -116,6 +134,7 @@ pub struct CollectionDto {
     pub title: String,
     pub summary: String,
     pub topic: String,
+    pub kind: String,
     pub tags: Vec<String>,
     pub status: String,
     pub card_count: i64,
@@ -131,6 +150,7 @@ impl CollectionDto {
             title: row.title,
             summary: row.summary,
             topic: row.topic,
+            kind: normalize_collection_kind(&row.kind),
             tags: row.tags,
             status: row.status.as_wire().to_owned(),
             card_count,
@@ -181,6 +201,9 @@ pub struct CardDto {
     pub question: String,
     pub notes: String,
     pub sort_order: i64,
+    pub date_key: String,
+    pub source_url: String,
+    pub source_domain: String,
     pub child_count: i64,
     pub title: String,
     pub source_agent: String,
@@ -205,6 +228,11 @@ pub struct CardDto {
 
 impl CardDto {
     pub fn from_row(row: CardRow, child_count: i64) -> Self {
+        let src_domain = if row.source_url.trim().is_empty() {
+            String::new()
+        } else {
+            crate::store::extract_domain(&row.source_url)
+        };
         let mut dto = Self {
             id: row.id,
             collection_id: row.collection_id,
@@ -213,6 +241,9 @@ impl CardDto {
             question: row.question,
             notes: row.notes,
             sort_order: row.sort_order,
+            date_key: row.date_key,
+            source_url: row.source_url,
+            source_domain: src_domain,
             child_count,
             title: row.title,
             source_agent: row.source_agent,
@@ -278,6 +309,12 @@ impl CardDto {
                 excerpt,
             } => {
                 dto.kind = "link".into();
+                if dto.source_url.is_empty() {
+                    dto.source_url = url.clone();
+                }
+                if dto.source_domain.is_empty() {
+                    dto.source_domain = domain.clone();
+                }
                 dto.link_url = url;
                 dto.domain = domain;
                 dto.excerpt = excerpt;
@@ -306,7 +343,9 @@ impl CardDto {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatsDto {
     pub total_collections: i64,
+    pub news_channels: i64,
     pub total_cards: i64,
+    pub news_items: i64,
     pub root_cards: i64,
     pub note_cards: i64,
     pub image_cards: i64,
@@ -349,6 +388,8 @@ pub struct CreateCollectionReq {
     pub summary: String,
     #[serde(default)]
     pub topic: String,
+    #[serde(default)]
+    pub kind: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
@@ -414,6 +455,10 @@ pub struct CreateCardReq {
     pub notes: Option<String>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+    #[serde(default)]
+    pub date_key: Option<String>,
+    #[serde(default)]
+    pub source_url: Option<String>,
     pub title: String,
     #[serde(default)]
     pub source_agent: Option<String>,
@@ -469,11 +514,17 @@ pub struct LinkCardReq {
     #[serde(default)]
     pub related_ids: Option<Vec<String>>,
     #[serde(default)]
+    pub add_related_ids: Option<Vec<String>>,
+    #[serde(default)]
     pub question: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+    #[serde(default)]
+    pub date_key: Option<String>,
+    #[serde(default)]
+    pub source_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -539,8 +590,31 @@ pub struct CardTreeNodeDto {
     pub id: String,
     pub title: String,
     pub kind: String,
+    pub date_key: String,
+    pub source_url: String,
     pub question: String,
     pub related_ids: Vec<String>,
     pub sort_order: i64,
     pub children: Vec<CardTreeNodeDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RelatedMatchDto {
+    pub card: CardDto,
+    pub collection_title: String,
+    pub collection_kind: String,
+    pub relation: String,
+    pub shared_tags: Vec<String>,
+    pub score: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CardAssociationsDto {
+    pub target_id: String,
+    pub target_title: String,
+    pub collection_id: String,
+    pub date_key: String,
+    pub explicit_links: Vec<RelatedMatchDto>,
+    pub children: Vec<CardDto>,
+    pub tag_resonances: Vec<RelatedMatchDto>,
 }

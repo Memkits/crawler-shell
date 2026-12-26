@@ -356,6 +356,7 @@ fn ensure_collection_exists(
                 title: cid.to_owned(),
                 summary: "由 crawler-shell lecture import 自动接入的视频图文讲义专题".into(),
                 topic: "tech-lectures".into(),
+                kind: Some("topic".into()),
                 tags: vec!["video-lecture".into(), "video-deck".into()],
                 status: Some("active".into()),
             })?;
@@ -371,6 +372,7 @@ fn ensure_collection_exists(
             title: preset.title.to_owned(),
             summary: preset.summary.to_owned(),
             topic: preset.topic.to_owned(),
+            kind: Some("topic".into()),
             tags: preset.tags.iter().map(|s| (*s).to_owned()).collect(),
             status: Some("active".into()),
         })?;
@@ -1390,6 +1392,8 @@ pub fn import_lecture_dir(
             question: Some(series_hook),
             notes: None,
             sort_order: Some(opts.order),
+            date_key: None,
+            source_url: None,
             title: series_title,
             source_agent: Some("minimalist-tech-video".into()),
             tags: tags.clone(),
@@ -1612,6 +1616,8 @@ pub fn import_lecture_dir(
             question: Some(question_hook),
             notes,
             sort_order: Some(sort_order),
+            date_key: None,
+            source_url: None,
             title: ep_title,
             source_agent: Some("minimalist-tech-video".into()),
             tags: tags.clone(),
@@ -1709,9 +1715,12 @@ pub fn import_all_lectures(
                         parent_id: Some(master_id.clone()),
                         clear_parent: false,
                         related_ids: None,
+                        add_related_ids: None,
                         question: None,
                         notes: None,
                         sort_order: Some(((idx + 1) as i64) * 10),
+                        date_key: None,
+                        source_url: None,
                     },
                 );
             }

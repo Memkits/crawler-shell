@@ -107,9 +107,12 @@ CLI="./bin/crawler-shell"
 ```bash
 "$CLI" --json card link "child-card-id" \
   --parent "new-parent-id" \
-  --related "cross-card-1,cross-card-2" \
+  --add-related "cross-card-1,cross-card-2" \
   --question "更新后的核心追问？" \
   --order 20
+
+# 查询任意卡片的关联邻域（显式双向关联 + 焦点子卡片 + 同标签跨期/跨专题共鸣卡片）
+"$CLI" --json card related "child-card-id" --limit 10
 ```
 
 #### (1) 笔记卡片（`add-note`）
@@ -242,7 +245,57 @@ CLI="./bin/crawler-shell"
 "$CLI" --json lecture import-all "/path/to/lectures"
 ```
 
-### 3.5 读取用户在网页上划词 / 点击锁定的当前靶点（`focus`）
+### 3.5 每日新闻简报频道、按日归档与焦点关联深挖（`news`）
+
+面向每日定时抓取或按需调研新闻的 Agent，提供从**频道注册 → 按日期刊 → 精短条目拆解 → 焦点二次搜索子卡 → 跨库关联查询**的完整子命令组：
+
+```bash
+# 1. 注册（或幂等更新）新闻分类频道，以及查看所有已注册频道
+"$CLI" --json news channel register \
+  --id "news-pl" \
+  --title "编程语言与运行时简报" \
+  --topic "programming-languages" \
+  --summary "每日追踪编译器、类型系统与运行时关键动态" \
+  --tags "compiler,type-system,runtime" \
+  --pinned
+"$CLI" --json news channel list
+
+# 2. （可选）显式更新当日简报导语；若省略，下一步 news item add 也会自动按日期创建期刊根节点
+"$CLI" --json news digest upsert \
+  --channel "news-pl" \
+  --date "2026-12-27" \
+  --summary "今日焦点概览..."
+"$CLI" --json news digest list --channel "news-pl"
+
+# 3. 检索库内已有的相关历史新闻或深度知识专题卡片，获取可关联的 card_id
+"$CLI" --json news search "compiler async" --limit 8
+
+# 4. 在指定频道与日期下添加精短新闻条目卡（--takeaway 在简报时间线直接展示，--url 附原文出处）
+"$CLI" --json news item add \
+  --channel "news-pl" \
+  --date "2026-12-27" \
+  --id "news-pl-20261227-topic1" \
+  --order 10 \
+  --title "新闻条目标题" \
+  --takeaway "1~2 句核心看点：发生了什么、核心价值是什么" \
+  --url "https://example.com/announcement" \
+  --markdown-file "/tmp/item-background.md" \
+  --related "existing-topic-card-id" \
+  --tags "compiler,async"
+
+# 5. 针对该新闻中的某个关键技术点二次搜索后，集中挂载为该条目的焦点深挖子卡
+"$CLI" --json news expand \
+  --item "news-pl-20261227-topic1" \
+  --id "news-pl-20261227-topic1-point1" \
+  --point "焦点深挖：该特性的底层机制与历史背景" \
+  --takeaway "一句话浓缩二次检索结论" \
+  --url "https://example.com/deep-dive-ref" \
+  --markdown-file "/tmp/point-synthesis.md" \
+  --related "another-related-card-id" \
+  --tags "compiler,abi"
+```
+
+### 3.6 读取用户在网页上划词 / 点击锁定的当前靶点（`focus`）
 
 用户在浏览器工作台中执行以下任一操作时，前端都会实时将精确坐标同步至 `.local-data/focus.json`（同时支持一键复制结构化提示词到剪贴板）：
 1. **鼠标划词选中任意文字**（自动弹出悬浮工具条：`📋 复制选区定位给 AI` / `🔍 就此深潜子卡` / `🛠 修改此处`）；
@@ -280,6 +333,8 @@ CLI="./bin/crawler-shell"
 | `DELETE /api/collections/{id}` | 删除集合及其卡片 |
 | `GET / POST /api/cards` | 按 `?collection_id=&kind=` 查询卡片 / 创建或幂等更新卡片 |
 | `GET / DELETE /api/cards/{id}` | 获取单卡详情 / 删除卡片 |
+| `GET /api/cards/{id}/related` | 获取卡片关联邻域（显式双向关联、直接焦点子卡片、同标签跨期/跨专题共鸣卡片） |
+| `GET /api/search?q=...` | 全局关联检索（支持 `collection_id`、`only_news`、`date`、`limit` 参数） |
 | `PATCH /api/cards/{id}/pin` | 置顶或取消置顶（`{"pinned": true}`） |
 | `GET /local-media/{*path}` | 托管 `.local-data/media/` 媒体资源（支持 HTTP Range `206`） |
 | `GET /local-frames/{*path}` | 托管 `.local-data/frames/` 子网页资源（供受控 `<iframe>` 加载，注入 `?mode=card\|fullscreen\|standalone`） |

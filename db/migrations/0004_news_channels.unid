@@ -1,0 +1,7 @@
+migration m0004_news_channels {
+  parent m0003_slides_and_video
+  add field Collection.kind: text = "topic"
+  add field Card.date_key: text = ""
+  add field Card.source_url: text = ""
+  add index cards (collection_id, -date_key, sort_order, id)
+}

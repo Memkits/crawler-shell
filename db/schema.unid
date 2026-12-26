@@ -13,6 +13,7 @@ struct Collection {
   status: CollectionStatus
   created_at_ms: int
   updated_at_ms: int
+  kind: text = "topic"
 }
 
 struct SlideItem {
@@ -71,6 +72,8 @@ struct Card {
   question: text = ""
   notes: text = ""
   sort_order: int = 0
+  date_key: text = ""
+  source_url: text = ""
 }
 
 table collections: Collection {
@@ -86,3 +89,5 @@ create index collections (status, -updated_at_ms, id)
 create index cards (collection_id, -created_at_ms, id)
 
 create index cards (collection_id, parent_id, sort_order, id)
+
+create index cards (collection_id, -date_key, sort_order, id)

@@ -47,6 +47,51 @@ CLI="./bin/crawler-shell"
   --status "active"
 ```
 
+### Daily News Channels, Date Digests & Focal Point Deep-Dives (`news`)
+
+When curating daily or periodic news briefings instead of dumping links in chat:
+
+```bash
+CLI="./bin/crawler-shell"
+
+# 1. Inspect or pre-register news category channels (`Collection.kind = "news"`)
+"$CLI" --json news channel list
+"$CLI" --json news channel register \
+  --id "news-pl" \
+  --title "编程语言与运行时简报" \
+  --topic "programming-languages" \
+  --summary "每日追踪关键版本、类型系统与运行时进展" \
+  --tags "compiler,type-system,runtime" \
+  --pinned
+
+# 2. Search existing news & permanent knowledge cards to build associative `--related` links
+"$CLI" --json news search "compiler async" --limit 8
+
+# 3. Hang concise daily news items under `<channel>` + `YYYY-MM-DD` (auto-creates the date digest card)
+"$CLI" --json news item add \
+  --channel "news-pl" \
+  --date "2026-12-27" \
+  --id "news-pl-20261227-story1" \
+  --title "简明新闻标题" \
+  --takeaway "1-2 句精炼核心看点（直接在简报时间线展示）" \
+  --url "https://example.com/source" \
+  --markdown-file "/tmp/story1-context.md" \
+  --related "existing-card-id" \
+  --tags "compiler,async"
+
+# 4. Run targeted follow-up searches on key concepts inside an item and attach focal deep-dive cards
+"$CLI" --json news expand \
+  --item "news-pl-20261227-story1" \
+  --id "news-pl-20261227-story1-point1" \
+  --point "焦点深挖：关键概念背景与底层机制" \
+  --takeaway "针对该点的浓缩结论" \
+  --markdown-file "/tmp/point1-notes.md" \
+  --related "related-card-id"
+
+# 5. Query associative graph (explicit links + focal sub-cards + shared-tag resonances)
+"$CLI" --json card related "news-pl-20261227-story1"
+```
+
 ### Adding Multimodal Cards
 
 - **Rendered Video Lecture Directory -> Readable Illustrated Page (`lecture import`)**:

@@ -75,7 +75,26 @@
 
 ---
 
-## 5. 署名与标签约定
+## 5. 每日新闻简报频道与焦点关联深挖范式（Daily News & Focal Graph）
+
+对于每天定时或按需联网抓取新闻的 Agent，`crawler-shell` 提供原生的**「新闻分类频道 → 日期期刊 → 精短条目卡 → 焦点二次搜索子卡 + 跨专题关联追踪」**四层能力，避免把碎片消息直接堆在聊天流里：
+
+1. **提前注册新闻分类频道（`news channel register` / `news channel list`）**：
+   - 新闻频道在底层是 `kind = "news"` 的特殊集合，在侧栏与顶栏拥有独立的**「每日简报总览」**视图，不会与长期知识专题混杂。
+   - 定时 Agent 每次运行前先调用 `./bin/crawler-shell --json news channel list` 查看已注册的频道与关注标签。
+2. **按日期挂靠期刊（`YYYY-MM-DD`）并拆解精短条目（`news item add`）**：
+   - 每条新闻都挂在对应频道与日期之下（若当日的日期期刊卡尚未创建，`news item add` 会自动按倒序日期创建 `<channel>-<YYYY-MM-DD>`）。
+   - **`--takeaway` 必须精炼好读（1~2 句话）**：在网页简报流中直接展示，让用户十秒内扫完当日核心动态；详细背景、技术上下文与出处 URL（`--url`）放入卡片正文。
+3. **针对条目中的关键点二次检索并集中挂载（`news expand`）**：
+   - 当某条新闻中出现值得深究的概念、前置历史或争议点时，Agent 应专门针对该点二次联网搜索，并用 `news expand --item <news-item-id> --point "焦点问题" --takeaway "核心结论"` 挂载为该新闻下的**焦点深挖子卡片**。
+   - 在网页简报流中，每个焦点子卡都会直接显示为新闻卡底部的 `🔍 焦点名称` 胶囊，点击即可在双栏阅读器中**左看新闻原文、右看焦点深挖**。
+4. **检索已有知识库并建立跨期/跨专题关联（`news search` & `card related`）**：
+   - 写入新闻或焦点子卡前，先调用 `./bin/crawler-shell --json news search "关键词"` 检索库内已有的相关历史新闻或深度知识专题卡片 ID，并通过 `--related id1,id2`（或 `card link <id> --add-related id3`）串联起来。
+   - 前端与 CLI（`card related <card-id>`）会同时展示**显式双向关联卡片**以及**同标签自动共鸣的历史/专题卡片**，形成可持续沉淀与回溯的个人情报图谱。
+
+---
+
+## 6. 署名与标签约定
 
 - **`--agent <name>`**：请填写真实体现当前职责的短横线标识（如 `news-digest-agent`、`canvas-motion-agent`、`video-producer`、`arch-reviewer`），页面卡片底部会展示来源署名，并支持在顶部搜索框按 Agent 名称过滤。
 - **`--tags a,b,c`**：统一使用小写（英文单词或简短中文词），不带 `#` 号（前端渲染时会自动添加 `#` 胶囊样式）。

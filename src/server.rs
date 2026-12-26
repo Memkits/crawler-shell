@@ -35,6 +35,22 @@ pub struct CardFilterQuery {
     pub parent_id: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Default)]
+pub struct SearchQuery {
+    #[serde(default)]
+    pub q: String,
+    pub collection_id: Option<String>,
+    #[serde(default)]
+    pub only_news: bool,
+    pub date: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct RelatedQuery {
+    pub limit: Option<usize>,
+}
+
 pub async fn run_server(store: Store, addr: SocketAddr) -> Result<(), String> {
     let media_dir = store.layout.media_dir.clone();
     let frames_dir = store.layout.frames_dir.clone();
@@ -70,9 +86,11 @@ pub async fn run_server(store: Store, addr: SocketAddr) -> Result<(), String> {
         .route("/cards", get(api_list_cards).post(api_create_card))
         .route("/cards/tree", get(api_card_tree))
         .route("/cards/{id}", get(api_get_card).delete(api_delete_card))
+        .route("/cards/{id}/related", get(api_card_related))
         .route("/cards/{id}/pin", patch(api_pin_card))
         .route("/cards/{id}/link", patch(api_link_card))
-        .route("/cards/{id}/video", patch(api_attach_video));
+        .route("/cards/{id}/video", patch(api_attach_video))
+        .route("/search", get(api_search_cards));
 
     let mut app = Router::new()
         .nest("/api", api)
@@ -393,6 +411,43 @@ async fn api_delete_card(
     let target_id = id.clone();
     match tokio::task::spawn_blocking(move || store.delete_card(&target_id)).await {
         Ok(Ok(())) => Json(json!({ "ok": true, "deleted_id": id })).into_response(),
+        Ok(Err(e)) => err_resp(StatusCode::BAD_REQUEST, e),
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn api_card_related(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Query(q): Query<RelatedQuery>,
+) -> Response {
+    let store = Arc::clone(&state.store);
+    let lim = q.limit.unwrap_or(12);
+    match tokio::task::spawn_blocking(move || store.card_associations(&id, lim)).await {
+        Ok(Ok(dto)) => Json(dto).into_response(),
+        Ok(Err(e)) => err_resp(StatusCode::NOT_FOUND, e),
+        Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn api_search_cards(
+    State(state): State<AppState>,
+    Query(q): Query<SearchQuery>,
+) -> Response {
+    let store = Arc::clone(&state.store);
+    let lim = q.limit.unwrap_or(24);
+    match tokio::task::spawn_blocking(move || {
+        store.search_cards(
+            &q.q,
+            q.collection_id.as_deref(),
+            q.only_news,
+            q.date.as_deref(),
+            lim,
+        )
+    })
+    .await
+    {
+        Ok(Ok(items)) => Json(items).into_response(),
         Ok(Err(e)) => err_resp(StatusCode::BAD_REQUEST, e),
         Err(e) => err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }

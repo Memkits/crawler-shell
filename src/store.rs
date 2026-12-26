@@ -13,14 +13,16 @@ use unionid::protocol::Request as ProtocolRequest;
 use unionid::server::ConcurrentEngine;
 
 use crate::model::{
-    AttachVideoReq, CardDto, CardPayload, CardRow, CardTreeNodeDto, CollectionDto, CollectionRow,
-    CollectionStatus, CreateCardReq, CreateCollectionReq, HealthDto, LinkCardReq, RevisionDto,
-    SetUiFocusReq, SlideInputItem, SlideItemRow, StatsDto, UiFocusDto, WorkspaceSnapshotDto,
+    AttachVideoReq, CardAssociationsDto, CardDto, CardPayload, CardRow, CardTreeNodeDto,
+    CollectionDto, CollectionRow, CollectionStatus, CreateCardReq, CreateCollectionReq, HealthDto,
+    LinkCardReq, RelatedMatchDto, RevisionDto, SetUiFocusReq, SlideInputItem, SlideItemRow,
+    StatsDto, UiFocusDto, WorkspaceSnapshotDto, normalize_collection_kind,
 };
 
 const MIGRATION_0001: &str = include_str!("../db/migrations/0001_initial.unid");
 const MIGRATION_0002: &str = include_str!("../db/migrations/0002_knowledge_tree.unid");
 const MIGRATION_0003: &str = include_str!("../db/migrations/0003_slides_and_video.unid");
+const MIGRATION_0004: &str = include_str!("../db/migrations/0004_news_channels.unid");
 
 static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -599,8 +601,10 @@ impl Store {
             .map_err(|e| format!("invalid migration 0002: {} ({})", e.message, e.code))?;
         let mig3 = MigrationFile::parse(MIGRATION_0003)
             .map_err(|e| format!("invalid migration 0003: {} ({})", e.message, e.code))?;
+        let mig4 = MigrationFile::parse(MIGRATION_0004)
+            .map_err(|e| format!("invalid migration 0004: {} ({})", e.message, e.code))?;
         raw_engine
-            .apply_migrations(&[mig1, mig2, mig3])
+            .apply_migrations(&[mig1, mig2, mig3, mig4])
             .map_err(|e| format!("failed applying UnionID migrations: {} ({})", e.message, e.code))?;
 
         let initial_rev = now_ms();
@@ -713,10 +717,18 @@ impl Store {
         let col_rows = self.query_all_collection_rows()?;
         let card_rows = self.query_all_card_rows()?;
 
+        let news_col_ids: std::collections::HashSet<String> = col_rows
+            .iter()
+            .filter(|c| normalize_collection_kind(&c.kind) == "news")
+            .map(|c| c.id.clone())
+            .collect();
+        let news_channels = news_col_ids.len() as i64;
+
         let mut col_counts: HashMap<String, i64> = HashMap::new();
         let mut col_roots: HashMap<String, i64> = HashMap::new();
         let mut child_counts: HashMap<String, i64> = HashMap::new();
         let mut root_cards = 0;
+        let mut news_items = 0;
         let mut note_cards = 0;
         let mut image_cards = 0;
         let mut video_cards = 0;
@@ -726,14 +738,19 @@ impl Store {
 
         for card in &card_rows {
             *col_counts.entry(card.collection_id.clone()).or_insert(0) += 1;
-            match card.parent_id.as_deref() {
+            let is_child = match card.parent_id.as_deref() {
                 Some(pid) if !pid.trim().is_empty() => {
                     *child_counts.entry(pid.to_owned()).or_insert(0) += 1;
+                    true
                 }
                 _ => {
                     root_cards += 1;
                     *col_roots.entry(card.collection_id.clone()).or_insert(0) += 1;
+                    false
                 }
+            };
+            if news_col_ids.contains(&card.collection_id) && is_child {
+                news_items += 1;
             }
             match &card.payload {
                 CardPayload::Note { .. } => note_cards += 1,
@@ -763,7 +780,9 @@ impl Store {
 
         let stats = StatsDto {
             total_collections: collections.len() as i64,
+            news_channels,
             total_cards: cards.len() as i64,
+            news_items,
             root_cards,
             note_cards,
             image_cards,
@@ -803,12 +822,18 @@ impl Store {
             .map(sanitize_slug)
             .unwrap_or_else(|| generate_id("col"));
         let ts = now_ms();
-        let existing_created = self
+        let existing_col = self
             .query_all_collection_rows()
             .ok()
-            .and_then(|rows| rows.into_iter().find(|c| c.id == id))
-            .map(|c| c.created_at_ms)
-            .unwrap_or(ts);
+            .and_then(|rows| rows.into_iter().find(|c| c.id == id));
+        let existing_created = existing_col.as_ref().map(|c| c.created_at_ms).unwrap_or(ts);
+        let resolved_kind = match req.kind.as_deref() {
+            Some(k) if !k.trim().is_empty() => normalize_collection_kind(k),
+            _ => existing_col
+                .as_ref()
+                .map(|c| normalize_collection_kind(&c.kind))
+                .unwrap_or_else(|| "topic".into()),
+        };
         let tags = normalize_list(req.tags);
         let row = CollectionRow {
             id: id.clone(),
@@ -823,6 +848,7 @@ impl Store {
             status,
             created_at_ms: existing_created,
             updated_at_ms: ts,
+            kind: resolved_kind,
         };
 
         let query = ProtocolRequest::query(
@@ -971,6 +997,8 @@ impl Store {
                 id: card.id.clone(),
                 title: card.title.clone(),
                 kind: card.kind.clone(),
+                date_key: card.date_key.clone(),
+                source_url: card.source_url.clone(),
                 question: card.question.clone(),
                 related_ids: card.related_ids.clone(),
                 sort_order: card.sort_order,
@@ -1129,6 +1157,29 @@ impl Store {
             }
         };
 
+        let resolved_date_key = match req.date_key.as_deref().map(str::trim) {
+            Some(d) if !d.is_empty() => d.to_owned(),
+            _ => existing_card
+                .map(|c| c.date_key.trim().to_owned())
+                .filter(|d| !d.is_empty())
+                .or_else(|| {
+                    parent_id.as_deref().and_then(|pid| {
+                        all_existing
+                            .iter()
+                            .find(|c| c.id == pid && !c.date_key.trim().is_empty())
+                            .map(|p| p.date_key.trim().to_owned())
+                    })
+                })
+                .unwrap_or_default(),
+        };
+        let resolved_source_url = match req.source_url.as_deref().map(str::trim) {
+            Some(u) if !u.is_empty() => u.to_owned(),
+            Some(_) => String::new(),
+            None => existing_card
+                .map(|c| c.source_url.clone())
+                .unwrap_or_default(),
+        };
+
         let ts = now_ms();
         let row = CardRow {
             id: card_id.clone(),
@@ -1148,6 +1199,8 @@ impl Store {
             question: req.question.unwrap_or_default().trim().to_owned(),
             notes: req.notes.unwrap_or_default(),
             sort_order: req.sort_order.unwrap_or(0),
+            date_key: resolved_date_key,
+            source_url: resolved_source_url,
         };
 
         let insert_req =
@@ -1193,6 +1246,12 @@ impl Store {
         if let Some(rel) = req.related_ids {
             target.related_ids = normalize_list(rel);
         }
+        if let Some(add_rel) = req.add_related_ids {
+            let mut merged = target.related_ids.clone();
+            merged.extend(add_rel);
+            merged.retain(|r| r.trim() != card_id);
+            target.related_ids = normalize_list(merged);
+        }
         if let Some(q) = req.question {
             target.question = q.trim().to_owned();
         }
@@ -1201,6 +1260,12 @@ impl Store {
         }
         if let Some(ord) = req.sort_order {
             target.sort_order = ord;
+        }
+        if let Some(dk) = req.date_key {
+            target.date_key = dk.trim().to_owned();
+        }
+        if let Some(su) = req.source_url {
+            target.source_url = su.trim().to_owned();
         }
         target.updated_at_ms = now_ms();
 
@@ -1310,6 +1375,227 @@ impl Store {
         self.bump_revision();
         Ok(())
     }
+
+    pub fn card_associations(
+        &self,
+        card_id: &str,
+        limit: usize,
+    ) -> Result<CardAssociationsDto, String> {
+        let snap = self.workspace_snapshot()?;
+        let col_map: HashMap<&str, (&str, &str)> = snap
+            .collections
+            .iter()
+            .map(|c| (c.id.as_str(), (c.title.as_str(), c.kind.as_str())))
+            .collect();
+        let target = snap
+            .cards
+            .iter()
+            .find(|c| c.id == card_id)
+            .cloned()
+            .ok_or_else(|| format!("card '{card_id}' not found"))?;
+
+        let children: Vec<CardDto> = snap
+            .cards
+            .iter()
+            .filter(|c| c.parent_id == target.id)
+            .cloned()
+            .collect();
+
+        let mut explicit_links = Vec::new();
+        let mut explicit_ids = std::collections::HashSet::new();
+
+        for other in &snap.cards {
+            if other.id == target.id {
+                continue;
+            }
+            let forward = target.related_ids.iter().any(|r| r == &other.id);
+            let reverse = other.related_ids.iter().any(|r| r == &target.id);
+            if forward || reverse {
+                let (ctitle, ckind) = col_map
+                    .get(other.collection_id.as_str())
+                    .copied()
+                    .unwrap_or((other.collection_id.as_str(), "topic"));
+                let shared = shared_tags_ci(&target.tags, &other.tags);
+                explicit_ids.insert(other.id.clone());
+                explicit_links.push(RelatedMatchDto {
+                    card: other.clone(),
+                    collection_title: ctitle.to_owned(),
+                    collection_kind: ckind.to_owned(),
+                    relation: if forward && reverse {
+                        "bidirectional".into()
+                    } else if forward {
+                        "outbound".into()
+                    } else {
+                        "inbound".into()
+                    },
+                    shared_tags: shared,
+                    score: 100,
+                });
+            }
+        }
+
+        let mut tag_resonances = Vec::new();
+        for other in &snap.cards {
+            if other.id == target.id
+                || other.parent_id == target.id
+                || other.id == target.parent_id
+                || explicit_ids.contains(&other.id)
+            {
+                continue;
+            }
+            let shared = shared_tags_ci(&target.tags, &other.tags);
+            let mut score = (shared.len() as i64) * 10;
+            for tag in &target.tags {
+                let tl = tag.to_lowercase();
+                if tl.chars().count() >= 2 && other.title.to_lowercase().contains(&tl) {
+                    score += 4;
+                }
+            }
+            if score > 0 {
+                let (ctitle, ckind) = col_map
+                    .get(other.collection_id.as_str())
+                    .copied()
+                    .unwrap_or((other.collection_id.as_str(), "topic"));
+                tag_resonances.push(RelatedMatchDto {
+                    card: other.clone(),
+                    collection_title: ctitle.to_owned(),
+                    collection_kind: ckind.to_owned(),
+                    relation: "shared-tags".into(),
+                    shared_tags: shared,
+                    score,
+                });
+            }
+        }
+        tag_resonances.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| b.card.updated_at_ms.cmp(&a.card.updated_at_ms))
+        });
+        tag_resonances.truncate(limit.max(1));
+
+        Ok(CardAssociationsDto {
+            target_id: target.id,
+            target_title: target.title,
+            collection_id: target.collection_id,
+            date_key: target.date_key,
+            explicit_links,
+            children,
+            tag_resonances,
+        })
+    }
+
+    pub fn search_cards(
+        &self,
+        query: &str,
+        collection_id: Option<&str>,
+        only_news: bool,
+        date_key: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<RelatedMatchDto>, String> {
+        let snap = self.workspace_snapshot()?;
+        let col_map: HashMap<&str, (&str, &str)> = snap
+            .collections
+            .iter()
+            .map(|c| (c.id.as_str(), (c.title.as_str(), c.kind.as_str())))
+            .collect();
+        let tokens: Vec<String> = query
+            .split(|c: char| c.is_whitespace() || c == ',' || c == '，')
+            .map(|t| t.trim().to_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+
+        let mut matches = Vec::new();
+        for card in snap.cards {
+            let (ctitle_ref, ckind_ref) = col_map
+                .get(card.collection_id.as_str())
+                .copied()
+                .unwrap_or(("", "topic"));
+            let ctitle = if ctitle_ref.is_empty() {
+                card.collection_id.clone()
+            } else {
+                ctitle_ref.to_owned()
+            };
+            let ckind = ckind_ref.to_owned();
+            if only_news && ckind != "news" {
+                continue;
+            }
+            if let Some(cid) = collection_id.map(str::trim).filter(|s| !s.is_empty() && *s != "all")
+                && card.collection_id != cid
+            {
+                continue;
+            }
+            if let Some(dk) = date_key.map(str::trim).filter(|s| !s.is_empty())
+                && card.date_key != dk
+            {
+                continue;
+            }
+
+            let mut score = 0i64;
+            let mut hit_tags = Vec::new();
+            if tokens.is_empty() {
+                score = 1;
+            } else {
+                let title_l = card.title.to_lowercase();
+                let q_l = card.question.to_lowercase();
+                let md_l = card.markdown.to_lowercase();
+                let notes_l = card.notes.to_lowercase();
+                let id_l = card.id.to_lowercase();
+                for tok in &tokens {
+                    if title_l.contains(tok) {
+                        score += 12;
+                    }
+                    if card.tags.iter().any(|t| t.to_lowercase().contains(tok)) {
+                        score += 10;
+                        hit_tags.push(tok.clone());
+                    }
+                    if q_l.contains(tok) {
+                        score += 7;
+                    }
+                    if id_l.contains(tok) || card.date_key.contains(tok) {
+                        score += 6;
+                    }
+                    if md_l.contains(tok) || notes_l.contains(tok) {
+                        score += 3;
+                    }
+                }
+            }
+
+            if score > 0 {
+                matches.push(RelatedMatchDto {
+                    card,
+                    collection_title: ctitle,
+                    collection_kind: ckind,
+                    relation: "search-match".into(),
+                    shared_tags: hit_tags,
+                    score,
+                });
+            }
+        }
+
+        matches.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| b.card.date_key.cmp(&a.card.date_key))
+                .then_with(|| b.card.updated_at_ms.cmp(&a.card.updated_at_ms))
+        });
+        matches.truncate(limit.max(1));
+        Ok(matches)
+    }
+}
+
+fn shared_tags_ci(a: &[String], b: &[String]) -> Vec<String> {
+    let generic = ["视频讲义", "讲义分章", "章节目录", "配套讲义", "daily-digest", "news"];
+    let mut out = Vec::new();
+    for ta in a {
+        let tal = ta.trim().to_lowercase();
+        if tal.is_empty() || generic.iter().any(|g| *g == tal) {
+            continue;
+        }
+        if b.iter().any(|tb| tb.trim().to_lowercase() == tal) && !out.contains(ta) {
+            out.push(ta.clone());
+        }
+    }
+    out
 }
 
 fn normalize_list(items: Vec<String>) -> Vec<String> {
