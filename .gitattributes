@@ -1,0 +1,4 @@
+* text=auto eol=lf
+calcit.cirru linguist-language=Cirru
+deps.cirru linguist-language=Cirru
+*.unid linguist-detectable=true

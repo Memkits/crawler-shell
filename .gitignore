@@ -1,0 +1,28 @@
+# Local runtime data (DB, scraped messages, generated media, HTML/Canvas iframe pages)
+# NEVER commit AI-collected data or generated HTML/media assets to public GitHub.
+.local-data/
+local-data/
+*.redb
+*.redb.lock
+*.backup.json
+
+# Rust build artifacts
+/target/
+
+# Calcit & JS build artifacts
+/.calcit/
+/.compact-inc.cirru
+/.calcit-error.cirru
+/js-out/
+/dist/
+/node_modules/
+/.yarn/*
+!/.yarn/patches
+!/.yarn/plugins
+!/.yarn/releases
+!/.yarn/sdks
+!/.yarn/versions
+
+# OS & Editor
+.DS_Store
+*.log
