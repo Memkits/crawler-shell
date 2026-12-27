@@ -802,15 +802,22 @@
                     render-card-drawer selected-col (:card-form store) all-cards
                     div $ {} $ :style
                       {} $ :height |0px
-                  if
-                    and (:loading? store) (empty? all-cards)
-                    render-skeleton-overview
-                    if (empty? trail) (render-overview-grid-stage store active-col-opt scoped-cards filtered-flat)
-                      div
+                  list->
+                    {} $ :style $ {} (:height |100%) (:min-height |0) (:min-width |0) (:overflow :hidden)
+                    [] $ cond
+                        and (:loading? store) (empty? all-cards)
+                        [] |stage:skeleton $ render-skeleton-overview
+                      (empty? trail)
+                        []
+                          str |stage:overview: selected-col |: (:selected-domain store) |: $ if
+                            .blank? $ .trim query
+                            , |browse |search
+                          render-overview-grid-stage store active-col-opt scoped-cards filtered-flat
+                      true $ [] |stage:panes $ div
                         {} (:id |panes-track) (:class-name style/panes-track)
                         render-topic-root-pane store active-col-opt scoped-cards filtered-flat
                         list->
-                          {} $ :style $ {} (:display :flex) (:flex-direction :row) (:align-items :stretch) (:gap |16px)
+                          {} $ :style $ {} (:display :flex) (:flex-direction :row) (:align-items :stretch) (:gap |16px) (:flex-shrink |0)
                           map-indexed trail $ fn (p-idx cid)
                             fn-type $ Fn Number String $ -> (Tuple String respo.schema/Element)
                             let
@@ -822,6 +829,8 @@
                                 (:some c) (render-reading-card-pane store c p-idx next-open-opt)
                                 (:none)
                                   span $ {}
+                        div $ {} (:aria-hidden |true)
+                          :style $ {} (:flex "|0 0 50vw") (:min-width |50vw) (:height |1px) (:pointer-events :none)
                 match focused-opt
                   (:some focused-card)
                     render-focus-modal store focused-card $ .unwrap-or
@@ -1838,82 +1847,84 @@
                             :border-radius |6px
                             :display :block
                       span $ {}
-                    cond
-                        = eff-mode |compact
-                        render-deck-compact-prose store card slides total has-video? video-dom-id video-fold-key sec-prefix true
-                      (= eff-mode |text)
-                        render-deck-compact-prose store card slides total has-video? video-dom-id video-fold-key sec-prefix false
-                      true $ div
-                        {} (:data-zone |slide)
-                          :data-sidx $ str safe-idx
-                          :data-stitle $ :title cur-slide
-                          :data-ssec $ str cur-sec
-                          :class-name style/media-fold-card
-                          :style $ {} (:padding |16px) (:background-color |#ffffff) (:gap |14px)
-                        div
-                          {} (:class-name |ai-context-ignore)
-                            :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:gap |8px)
+                    list->
+                      {} $ :style $ {} (:display :flex) (:flex-direction :column)
+                      [] $ cond
+                          = eff-mode |compact
+                          [] |mode:compact $ render-deck-compact-prose store card slides total has-video? video-dom-id video-fold-key sec-prefix true
+                        (= eff-mode |text)
+                          [] |mode:text $ render-deck-compact-prose store card slides total has-video? video-dom-id video-fold-key sec-prefix false
+                        true $ [] |mode:slides $ div
+                          {} (:data-zone |slide)
+                            :data-sidx $ str safe-idx
+                            :data-stitle $ :title cur-slide
+                            :data-ssec $ str cur-sec
+                            :class-name style/media-fold-card
+                            :style $ {} (:padding |16px) (:background-color |#ffffff) (:gap |14px)
                           div
-                            {} $ :style $ {} (:display :flex) (:gap |6px) (:align-items :center)
-                            button $ {} (:class-name style/pill-btn) (:inner-text "|上一页")
-                              :on-click $ fn (e d!)
-                                fn-type $ Fn respo.schema/RespoEvent
-                                  Fn *dispatch-op $ -> Unit
-                                  -> Unit
-                                let
-                                    prev-i $ if (<= safe-idx 0) (- total 1) (- safe-idx 1)
-                                  d! $ app.types/Op :set-slide-index (:id card) prev-i
-                            span
-                              {} $ :style $ {} (:font-size |12px) (:color |#52525b) (:min-width |54px) (:text-align :center) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
-                              <> $ str (+ safe-idx 1) "| / " total
-                            button $ {} (:class-name style/pill-btn) (:inner-text "|下一页")
-                              :on-click $ fn (e d!)
-                                fn-type $ Fn respo.schema/RespoEvent
-                                  Fn *dispatch-op $ -> Unit
-                                  -> Unit
-                                let
-                                    next-i $ if
-                                      >= (+ safe-idx 1) total
-                                      , 0 $ + safe-idx 1
-                                  d! $ app.types/Op :set-slide-index (:id card) next-i
-                          div
-                            {} $ :style $ {} (:display :flex) (:gap |6px)
-                            button $ {} (:class-name style/ghost-btn) (:inner-text "|引用本页")
-                              :on-click $ fn (e d!)
-                                fn-type $ Fn respo.schema/RespoEvent
-                                  Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
-                                  -> Unit
-                                  :features :io :js-ffi :state
-                                let
-                                    snippet $ truncate-preview (:narration cur-slide) 260
-                                    t $ api/make-button-target (:id card) |slide safe-idx (:title cur-slide) cur-sec snippet
-                                  api/target-and-copy! store t |locate true "|已复制本页定位（CLI focus 已同步）" d!
-                            if
-                              and has-video? $ :has_start_sec cur-slide
-                              button $ {} (:class-name style/ghost-btn)
-                                :inner-text $ str "|播放 " $ format-mm-ss (:start_sec cur-slide)
+                            {} (:class-name |ai-context-ignore)
+                              :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:gap |8px)
+                            div
+                              {} $ :style $ {} (:display :flex) (:gap |6px) (:align-items :center)
+                              button $ {} (:class-name style/pill-btn) (:inner-text "|上一页")
                                 :on-click $ fn (e d!)
                                   fn-type $ Fn respo.schema/RespoEvent
                                     Fn *dispatch-op $ -> Unit
                                     -> Unit
-                                  d! $ app.types/Op :set-media-expanded video-fold-key true
-                                  api/seek-and-scroll-video! video-dom-id (:start_sec cur-slide) true false
-                              span $ {}
-                        div
-                          {} $ :style $ {} (:font-size |17px) (:font-weight |650) (:color |#18181b)
-                          <> $ :title cur-slide
-                        if
-                          not $ .blank? $ :image_url cur-slide
-                          img $ {}
-                            :src $ :image_url cur-slide
-                            :alt $ :title cur-slide
-                            :class-name |thumb-16x9
-                            :style $ {} (:max-height |340px) (:object-fit :contain) (:border "|1px solid #e4e4e7") (:background-color |#fafafa)
-                          span $ {}
-                        if
-                          not $ .blank? $ :narration cur-slide
-                          render-md-block (:narration cur-slide) false
-                          span $ {}
+                                  let
+                                      prev-i $ if (<= safe-idx 0) (- total 1) (- safe-idx 1)
+                                    d! $ app.types/Op :set-slide-index (:id card) prev-i
+                              span
+                                {} $ :style $ {} (:font-size |12px) (:color |#52525b) (:min-width |54px) (:text-align :center) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
+                                <> $ str (+ safe-idx 1) "| / " total
+                              button $ {} (:class-name style/pill-btn) (:inner-text "|下一页")
+                                :on-click $ fn (e d!)
+                                  fn-type $ Fn respo.schema/RespoEvent
+                                    Fn *dispatch-op $ -> Unit
+                                    -> Unit
+                                  let
+                                      next-i $ if
+                                        >= (+ safe-idx 1) total
+                                        , 0 $ + safe-idx 1
+                                    d! $ app.types/Op :set-slide-index (:id card) next-i
+                            div
+                              {} $ :style $ {} (:display :flex) (:gap |6px)
+                              button $ {} (:class-name style/ghost-btn) (:inner-text "|引用本页")
+                                :on-click $ fn (e d!)
+                                  fn-type $ Fn respo.schema/RespoEvent
+                                    Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+                                    -> Unit
+                                    :features :io :js-ffi :state
+                                  let
+                                      snippet $ truncate-preview (:narration cur-slide) 260
+                                      t $ api/make-button-target (:id card) |slide safe-idx (:title cur-slide) cur-sec snippet
+                                    api/target-and-copy! store t |locate true "|已复制本页定位（CLI focus 已同步）" d!
+                              if
+                                and has-video? $ :has_start_sec cur-slide
+                                button $ {} (:class-name style/ghost-btn)
+                                  :inner-text $ str "|播放 " $ format-mm-ss (:start_sec cur-slide)
+                                  :on-click $ fn (e d!)
+                                    fn-type $ Fn respo.schema/RespoEvent
+                                      Fn *dispatch-op $ -> Unit
+                                      -> Unit
+                                    d! $ app.types/Op :set-media-expanded video-fold-key true
+                                    api/seek-and-scroll-video! video-dom-id (:start_sec cur-slide) true false
+                                span $ {}
+                          div
+                            {} $ :style $ {} (:font-size |17px) (:font-weight |650) (:color |#18181b)
+                            <> $ :title cur-slide
+                          if
+                            not $ .blank? $ :image_url cur-slide
+                            img $ {}
+                              :src $ :image_url cur-slide
+                              :alt $ :title cur-slide
+                              :class-name |thumb-16x9
+                              :style $ {} (:max-height |340px) (:object-fit :contain) (:border "|1px solid #e4e4e7") (:background-color |#fafafa)
+                            span $ {}
+                          if
+                            not $ .blank? $ :narration cur-slide
+                            render-md-block (:narration cur-slide) false
+                            span $ {}
           :schema $ quote $ Fn app.types/Store app.types/CardItem Number String Bool (-> respo.schema/Element) (:features :io :js-ffi :state) (:open :decode)
         'render-directory-item-row $ %{} 'CodeEntry
           :code $ quote $ defn render-directory-item-row (child idx-num open-depth active-in-next? provenance-label)
@@ -1964,7 +1975,8 @@
                 div
                   {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |2px) (:min-width |0)
                   div
-                    {} $ :style $ {} (:font-size |13.5px) (:font-weight |600) (:color |#18181b) (:line-height |1.4) (:white-space :nowrap) (:overflow :hidden) (:text-overflow :ellipsis)
+                    {} (:class-name |line-clamp-2)
+                      :style $ {} (:font-size |13.2px) (:font-weight |600) (:color |#18181b) (:line-height |1.4)
                     <> $ :title child
                   let
                       preview $ truncate-preview (card-preview-text child) 76
@@ -2050,16 +2062,17 @@
                       d! $ app.types/Op :open-child-card-form $ :id card
                 if collapsed?
                   span $ {}
-                  create-element-list :div
+                  list->
                     {} $ :class-name $ if two-col? |subdir-grid-2col |subdir-grid-1col
                     map-indexed children $ fn (c-idx ch)
-                      fn-type $ Fn Number app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                      fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
                       let
                           is-next? $ match next-open-opt
                             (:some nid)
                               = nid $ :id ch
                             (:none) false
-                        render-directory-item-row ch (+ c-idx 1) open-depth is-next? |
+                        [] (:id ch)
+                          render-directory-item-row ch (+ c-idx 1) open-depth is-next? |
           :schema $ quote $ Fn app.types/Store app.types/CardItem (List app.types/CardItem) Number (Option String) (-> respo.schema/Element) (:features :js-ffi)
         'render-md-block $ %{} 'CodeEntry
           :code $ quote $ defn render-md-block (raw compact?)
@@ -2212,21 +2225,21 @@
                       {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto") (:padding |32px) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:text-align :center) (:color |#71717a) (:font-size |13px)
                       <> "|当前筛选条件下暂无新闻条目。"
                     if (empty? visible-dates)
-                      create-element-list :div
+                      list->
                         {} (:class-name |subdir-grid-2col)
                           :style $ {} (:max-width |1440px) (:margin "|0 auto")
                         map filtered-items $ fn (item)
-                          fn-type $ Fn app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                          fn-type $ Fn app.types/CardItem $ -> (Tuple String respo.schema/Element)
                           let
                               ct $ match
                                 find-collection all-cols $ :collection_id item
                                 (:some c) (:title c)
                                 (:none) (:collection_id item)
-                            render-news-item-card store item ct
-                      create-element-list :div
+                            [] (:id item) (render-news-item-card store item ct)
+                      list->
                         {} $ :style $ {} (:max-width |1440px) (:margin "|0 auto") (:display :flex) (:flex-direction :column) (:gap |24px)
                         map visible-dates $ fn (dk)
-                          fn-type $ Fn String $ -> (JsNullish respo.schema/ChildNode)
+                          fn-type $ Fn String $ -> (Tuple String respo.schema/Element)
                           let
                               day-items $ filter filtered-items $ fn (c)
                                 fn-type $ Fn app.types/CardItem $ -> Bool
@@ -2237,7 +2250,7 @@
                               digest-note $ match (first day-digests)
                                 (:some d) (:question d)
                                 (:none) |
-                            div
+                            [] dk $ div
                               {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |10px)
                               div
                                 {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :baseline) (:gap |10px) (:padding-bottom |6px) (:border-bottom "|1px solid #e4e4e7")
@@ -2256,18 +2269,18 @@
                                       {} $ :style $ {} (:font-size |12.5px) (:color |#71717a)
                                       <> digest-note
                                     span $ {}
-                              create-element-list :div
+                              list->
                                 {} $ :class-name $ if
                                   >= (count day-items) 2
                                   , |subdir-grid-2col |subdir-grid-1col
                                 map day-items $ fn (item)
-                                  fn-type $ Fn app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                                  fn-type $ Fn app.types/CardItem $ -> (Tuple String respo.schema/Element)
                                   let
                                       ct $ match
                                         find-collection all-cols $ :collection_id item
                                         (:some c) (:title c)
                                         (:none) (:collection_id item)
-                                    render-news-item-card store item ct
+                                    [] (:id item) (render-news-item-card store item ct)
                 if
                   not $ empty? knowledge-matches
                   div
@@ -2280,13 +2293,14 @@
                       span
                         {} $ :style $ {} (:font-size |12px) (:color |#71717a)
                         <> $ str "|与 “" q "|” 共鸣的长期知识节点，点击可直达深读"
-                    create-element-list :div
+                    list->
                       {} $ :class-name |subdir-grid-2col
                       map-indexed knowledge-matches $ fn (k-idx kcard)
-                        fn-type $ Fn Number app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                        fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
                         let
                             prov $ card-provenance-badge all-cols selected-col kcard
-                          render-directory-item-row kcard (+ k-idx 1) 0 false prov
+                          [] (:id kcard)
+                            render-directory-item-row kcard (+ k-idx 1) 0 false prov
                   span $ {}
           :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (-> respo.schema/Element) (:features :io :js-ffi :state) (:open :decode)
         'render-news-item-card $ %{} 'CodeEntry
@@ -2312,7 +2326,7 @@
               div
                 {}
                   :data-cid $ :id item
-                  :data-news-origin $ :id item
+                  :data-norigin $ :id item
                   :style $ {} (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:padding |16px) (:display :flex) (:flex-direction :column) (:gap |10px) (:transition "|border-color 140ms ease, box-shadow 140ms ease")
                 div
                   {} $ :style $ {} (:display :flex) (:justify-content :space-between) (:align-items :center) (:gap |8px) (:flex-wrap :wrap)
@@ -2576,7 +2590,7 @@
                 {}
                   :id $ str |pane-col- $ :id card
                   :data-cid $ :id card
-                  :data-pane-depth $ str pane-idx
+                  :data-pdepth $ str pane-idx
                   :class-name $ if wide? (str-spaced style/reading-pane style/reading-pane-wide |pane-fade-in) (str-spaced style/reading-pane |pane-fade-in)
                 div
                   {} $ :style $ {} (:padding "|14px 24px 12px") (:border-bottom "|1px solid #e4e4e7") (:background-color |#ffffff) (:display :flex) (:flex-direction :column) (:gap |8px)
@@ -2699,19 +2713,20 @@
                       span
                         {} $ :style $ {} (:font-size |12.5px) (:font-weight |600) (:color |#27272a)
                         <> $ str "|⇄ 显式关联节点 (" (count related-list) "|)"
-                      create-element-list :div
+                      list->
                         {} $ :class-name $ if
                           >= (count related-list) 4
                           , |subdir-grid-2col |subdir-grid-1col
                         map-indexed related-list $ fn (r-idx rel-card)
-                          fn-type $ Fn Number app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                          fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
                           let
                               is-next? $ match next-open-opt
                                 (:some nid)
                                   = nid $ :id rel-card
                                 (:none) false
                               prov $ card-provenance-badge (:collections store) (:collection_id card) rel-card
-                            render-directory-item-row rel-card (+ r-idx 1) open-depth is-next? prov
+                            [] (:id rel-card)
+                              render-directory-item-row rel-card (+ r-idx 1) open-depth is-next? prov
                     span $ {}
                   if
                     not $ empty? resonant-list
@@ -2720,19 +2735,20 @@
                       span
                         {} $ :style $ {} (:font-size |12.5px) (:font-weight |600) (:color |#52525b)
                         <> $ str "|◈ 同标签跨期/跨专题关联追踪 (" (count resonant-list) "|)"
-                      create-element-list :div
+                      list->
                         {} $ :class-name $ if
                           >= (count resonant-list) 4
                           , |subdir-grid-2col |subdir-grid-1col
                         map-indexed resonant-list $ fn (r-idx res-card)
-                          fn-type $ Fn Number app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                          fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
                           let
                               is-next? $ match next-open-opt
                                 (:some nid)
                                   = nid $ :id res-card
                                 (:none) false
                               prov $ card-provenance-badge (:collections store) (:collection_id card) res-card
-                            render-directory-item-row res-card (+ r-idx 1) open-depth is-next? prov
+                            [] (:id res-card)
+                              render-directory-item-row res-card (+ r-idx 1) open-depth is-next? prov
                     span $ {}
                 div
                   {} (:class-name |ai-context-ignore)
@@ -3368,17 +3384,18 @@
                       d! $ app.types/Op :navigate-card None
                 div
                   {} (:class-name |stable-scroll)
-                    :style $ {} (:overflow-y :auto) (:padding "|10px 10px 24px") (:display :flex) (:flex-direction :column) (:gap |6px) (:background-color |#ffffff)
-                  create-element-list :div
+                    :style $ {} (:overflow-y :auto) (:overflow-x :hidden) (:padding "|10px 10px 24px") (:display :flex) (:flex-direction :column) (:gap |6px) (:background-color |#ffffff)
+                  list->
                     {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |6px)
                     map-indexed items $ fn (idx item)
-                      fn-type $ Fn Number app.types/CardItem $ -> (JsNullish respo.schema/ChildNode)
+                      fn-type $ Fn Number app.types/CardItem $ -> (Tuple String respo.schema/Element)
                       let
                           is-open? $ match first-open-opt
                             (:some fid)
                               = fid $ :id item
                             (:none) false
-                        render-directory-item-row item (+ idx 1) 0 is-open? $ :date_key item
+                        [] (:id item)
+                          render-directory-item-row item (+ idx 1) 0 is-open? $ :date_key item
           :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (List app.types/CardItem) (List app.types/CardItem) (-> respo.schema/Element) (:features :js-ffi)
         'render-topics-hub-stage $ %{} 'CodeEntry
           :code $ quote $ defn render-topics-hub-stage (store filtered-flat)
@@ -3884,7 +3901,7 @@
           :schema $ quote String
         'dir-pane $ %{} 'CodeEntry
           :code $ quote $ defstyle dir-pane
-            {} $ |$0 $ {} (:width |336px) (:min-width |336px) (:max-width |336px) (:height |100%) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:display :grid) (:grid-template-rows "|auto minmax(0, 1fr)") (:overflow :hidden)
+            {} $ |$0 $ {} (:width "|clamp(248px, 22vw, 310px)") (:min-width "|clamp(248px, 22vw, 310px)") (:max-width "|clamp(248px, 22vw, 310px)") (:flex-shrink |0) (:height |100%) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:display :grid) (:grid-template-columns "|minmax(0, 1fr)") (:grid-template-rows "|auto minmax(0, 1fr)") (:overflow :hidden)
           :schema $ quote String
         'dir-row $ %{} 'CodeEntry
           :code $ quote $ defstyle dir-row
@@ -3943,7 +3960,7 @@
           :schema $ quote String
         'pane-scroll-body $ %{} 'CodeEntry
           :code $ quote $ defstyle pane-scroll-body
-            {} $ |$0 $ {} (:overflow-y :auto) (:padding "|20px 24px 32px") (:display :flex) (:flex-direction :column) (:gap |16px)
+            {} $ |$0 $ {} (:overflow-y :auto) (:overflow-x :hidden) (:min-width |0) (:padding "|20px 24px 32px") (:display :flex) (:flex-direction :column) (:gap |16px)
           :schema $ quote String
         'panes-track $ %{} 'CodeEntry
           :code $ quote $ defstyle panes-track
@@ -3970,12 +3987,12 @@
           :schema $ quote String
         'reading-pane $ %{} 'CodeEntry
           :code $ quote $ defstyle reading-pane
-            {} $ |$0 $ {} (:width |640px) (:min-width |640px) (:max-width |640px) (:height |100%) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:display :grid) (:grid-template-rows "|auto minmax(0, 1fr) auto") (:overflow :hidden)
+            {} $ |$0 $ {} (:width "|clamp(460px, 50vw, 680px)") (:min-width "|clamp(460px, 50vw, 680px)") (:max-width "|clamp(460px, 50vw, 680px)") (:flex-shrink |0) (:height |100%) (:background-color |#ffffff) (:border "|1px solid #e4e4e7") (:border-radius |10px) (:display :grid) (:grid-template-columns "|minmax(0, 1fr)") (:grid-template-rows "|auto minmax(0, 1fr) auto") (:overflow :hidden)
               :transition "|width 160ms ease, min-width 160ms ease, max-width 160ms ease"
           :schema $ quote String
         'reading-pane-wide $ %{} 'CodeEntry
           :code $ quote $ defstyle reading-pane-wide
-            {} $ |$0 $ {} (:width |880px) (:min-width |880px) (:max-width |880px)
+            {} $ |$0 $ {} (:width "|clamp(620px, 68vw, 900px)") (:min-width "|clamp(620px, 68vw, 900px)") (:max-width "|clamp(620px, 68vw, 900px)")
           :schema $ quote String
         'shell-layout $ %{} 'CodeEntry
           :code $ quote $ defstyle shell-layout
@@ -3983,7 +4000,7 @@
           :schema $ quote String
         'sidebar $ %{} 'CodeEntry
           :code $ quote $ defstyle sidebar
-            {} $ |$0 $ {} (:width |272px) (:min-width |272px) (:max-width |272px) (:height |100vh) (:background-color |#fafafa) (:border-right "|1px solid #e4e4e7") (:display :flex) (:flex-direction :column) (:padding "|12px 12px") (:gap |8px) (:overflow-y :auto)
+            {} $ |$0 $ {} (:width |272px) (:min-width |272px) (:max-width |272px) (:height |100vh) (:background-color |#fafafa) (:border-right "|1px solid #e4e4e7") (:display :flex) (:flex-direction :column) (:padding "|12px 12px") (:gap |8px) (:overflow-y :auto) (:overflow-x :hidden)
           :schema $ quote String
         'subdir-box $ %{} 'CodeEntry
           :code $ quote $ defstyle subdir-box
