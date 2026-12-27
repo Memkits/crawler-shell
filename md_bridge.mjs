@@ -284,7 +284,7 @@ export function scrollPaneIntoViewSmooth(domId) {
   const run = () => {
     const el = document.getElementById(domId);
     if (el && typeof el.scrollIntoView === "function") {
-      el.scrollIntoView({ behavior: "smooth", inline: "end", block: "nearest" });
+      el.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
     }
   };
   requestAnimationFrame(() => requestAnimationFrame(run));
@@ -375,15 +375,15 @@ export function installNavigationAndShortcuts(
     ev.preventDefault();
     ev.stopPropagation();
 
-    const paneEl = link.closest("[data-pane-depth]");
+    const paneEl = link.closest("[data-pdepth]");
     const rawDepth =
-      paneEl && paneEl.dataset.paneDepth !== undefined
-        ? Number(paneEl.dataset.paneDepth)
+      paneEl && paneEl.dataset.pdepth !== undefined
+        ? Number(paneEl.dataset.pdepth)
         : -1;
     const paneDepth = Number.isFinite(rawDepth) ? rawDepth : -1;
-    const newsOriginEl = link.closest("[data-news-origin]");
+    const newsOriginEl = link.closest("[data-norigin]");
     const originCardId =
-      (newsOriginEl && newsOriginEl.dataset.newsOrigin) ? newsOriginEl.dataset.newsOrigin.trim() : "";
+      (newsOriginEl && newsOriginEl.dataset.norigin) ? newsOriginEl.dataset.norigin.trim() : "";
 
     if (typeof onNavigateCard === "function") {
       onNavigateCard(cardId, paneDepth, originCardId);

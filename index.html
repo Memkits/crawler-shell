@@ -45,7 +45,8 @@
     /* Anti-jitter scroll containers & subtle fade transitions (zero layout shift) */
     .stable-scroll {
       scrollbar-gutter: stable;
-      overscroll-behavior: contain;
+      overscroll-behavior-y: contain;
+      overscroll-behavior-x: auto;
     }
     .thin-x-scroll {
       overflow-x: auto;
@@ -118,6 +119,8 @@
       color: var(--ink-body);
       font-size: 15px;
       line-height: 1.85;
+      max-width: 100%;
+      overflow-wrap: anywhere;
       word-break: break-word;
     }
     .md-prose > *:first-child { margin-top: 0 !important; }
@@ -216,7 +219,9 @@
       border-radius: 8px;
       background: var(--bg-panel);
       border: 1px solid var(--border-hairline);
-      overflow-x: auto;
+      overflow-x: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
       line-height: 1.6;
     }
     .md-prose pre code {
@@ -225,14 +230,18 @@
       background: transparent;
       color: var(--ink-strong);
       font-size: 12.8px;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
     .md-prose table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       margin: 14px 0;
       font-size: 13.2px;
       background: #ffffff;
       border: 1px solid var(--border-hairline);
+      word-break: break-word;
     }
     .md-prose th, .md-prose td {
       border: 1px solid var(--border-hairline);
@@ -254,10 +263,11 @@
       border-radius: 8px;
       background: var(--bg-panel);
       border: 1px solid var(--border-hairline);
-      overflow-x: auto;
+      overflow-x: hidden;
+      max-width: 100%;
     }
     .md-prose .katex { color: var(--ink-strong); font-size: 1.03em; }
-    .md-prose .katex-display { margin: 0.25em 0; overflow-x: auto; overflow-y: hidden; }
+    .md-prose .katex-display { margin: 0.25em 0; overflow-x: hidden; overflow-y: hidden; max-width: 100%; }
 
     .md-prose-compact { font-size: 13.5px; line-height: 1.66; color: var(--ink-secondary); }
     .md-prose-compact p { margin: 4px 0; }

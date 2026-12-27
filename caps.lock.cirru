@@ -20,9 +20,9 @@
       :dependencies $ {} (|Respo/respo-router.calcit |0.12.41)
         |Respo/respo.calcit |0.20.25
         |calcit-lang/js-ffi |0.2.55
-    |Respo/respo.calcit $ {} (:commit |a691dbbabef3d41dad09694b1be0f0ed0fc9207e)
+    |Respo/respo.calcit $ {} (:commit |0a5cc25e3b9f0096c0e6c32f4ab92bf087831924)
       :ref-kind :tag
-      :reference |0.20.25
+      :reference |0.20.27
       :repository |Respo/respo.calcit
       :dependencies $ {} $ |calcit-lang/js-ffi |0.2.55
     |calcit-lang/js-ffi $ {} (:commit |0d459b3c1fca29f9dac75a39dd4ef72b402eca06)
