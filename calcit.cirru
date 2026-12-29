@@ -64,6 +64,15 @@
           :code $ quote $ deftrait WindowMsgEventHost (:data JsObject)
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
           :schema $ quote Trait
+        'apply-url-route-host! $ %{} 'CodeEntry
+          :code $ quote $ defn apply-url-route-host! (r d!)
+            when (.-hasRoute r)
+              d! $ app.types/Op :apply-url-route (.-col r)
+                split-tags $ .-trailCsv r
+          :schema $ quote $ Fn UrlRouteHost
+            Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+            -> Unit
+            :features :io :js-ffi :state
         'build-ai-prompt-text $ %{} 'CodeEntry
           :code $ quote $ defn build-ai-prompt-text (store target preset)
             let
@@ -205,6 +214,43 @@
                   if (< n 10) (str |0 n) (str n)
               str (pad2 mins) |: $ pad2 rem
           :schema $ quote $ Fn Number (-> String)
+        'handle-iframe-bridge-payload! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-iframe-bridge-payload! (payload d!)
+            when
+              and
+                = (.-type payload) |crawler-shell:navigate
+                not $ .blank? $ .-cardId payload
+              d! $ app.types/Op :navigate-card $ Some (.-cardId payload)
+          :schema $ quote $ Fn IframeBridgePayloadHost
+            Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+            -> Unit
+            :features :io :js-ffi :state
+        'handle-ui-capture-host! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-ui-capture-host! (p get-store d!)
+            let
+                cur-store $ get-store
+                mode $ .-mode p
+                is-alt? $ = mode |alt-click
+                target $ app.types/AiContextTarget :active? true :expanded? true :float-open? (not is-alt?) :pos-x (.-posX p) :pos-y (.-posY p) :mode mode :card-id (.-cardId p) :zone (.-zone p) :slide-idx (.-slideIdx p) :slide-title (.-slideTitle p) :start-sec (.-startSec p) :selected-text (.-selectedText p) :user-note
+                  :user-note $ :ai-target cur-store
+                  , :copied-tip |
+              if is-alt? (target-and-copy! cur-store target |locate true "|✓ Option+点击：已复制定位到剪贴板并同步至 CLI focus" d!) (target-and-copy! cur-store target |locate false "|已捕获选区并同步至 CLI focus，点击按钮可复制提示词" d!)
+          :schema $ quote $ Fn UiCapturePayloadHost
+            Fn (-> app.types/Store) (:features :state)
+            Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+            -> Unit
+            :features :io :js-ffi :state
+            :open :decode
+        'handle-window-msg-event! $ %{} 'CodeEntry
+          :code $ quote $ defn handle-window-msg-event! (ev d!)
+            match
+              try-js-cast (.-data ev) IframeBridgePayloadHost
+              (:none) &unit
+              (:some payload) (handle-iframe-bridge-payload! payload d!)
+          :schema $ quote $ Fn WindowMsgEventHost
+            Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
+            -> Unit
+            :features :io :js-ffi :state
         'make-button-target $ %{} 'CodeEntry
           :code $ quote $ defn make-button-target (card-id zone slide-idx slide-title start-sec snippet)
             app.types/AiContextTarget :active? true :expanded? true :float-open? false :pos-x 24 :pos-y 24 :mode |button :card-id card-id :zone zone :slide-idx slide-idx :slide-title slide-title :start-sec start-sec :selected-text snippet :user-note | :copied-tip |
@@ -243,10 +289,7 @@
                             (:some raw-route)
                               match (try-js-cast raw-route UrlRouteHost)
                                 (:none) &unit
-                                (:some r)
-                                  when (.-hasRoute r)
-                                    d! $ app.types/Op :apply-url-route (.-col r)
-                                      split-tags $ .-trailCsv r
+                                (:some r) (apply-url-route-host! r d!)
                           when (not silent?)
                             d! $ app.types/Op :set-notice |
                       (:err decode-err)
@@ -470,16 +513,7 @@
               fn-type $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
               match (try-js-cast raw-ev WindowMsgEventHost)
                 (:none) &unit
-                (:some ev)
-                  match
-                    try-js-cast (.-data ev) IframeBridgePayloadHost
-                    (:none) &unit
-                    (:some payload)
-                      when
-                        and
-                          = (.-type payload) |crawler-shell:navigate
-                          not $ .blank? $ .-cardId payload
-                        d! $ app.types/Op :navigate-card $ Some (.-cardId payload)
+                (:some ev) (handle-window-msg-event! ev d!)
             , &unit
           :schema $ quote $ Fn
             Fn app.types/Op (-> Unit) (:features :io :js-ffi :state)
@@ -558,15 +592,7 @@
                   fn-type $ Fn JsObject (-> Unit) (:features :io :js-ffi :state) (:open :decode)
                   match (try-js-cast raw UiCapturePayloadHost)
                     (:none) &unit
-                    (:some p)
-                      let
-                          cur-store $ get-store
-                          mode $ .-mode p
-                          is-alt? $ = mode |alt-click
-                          target $ app.types/AiContextTarget :active? true :expanded? true :float-open? (not is-alt?) :pos-x (.-posX p) :pos-y (.-posY p) :mode mode :card-id (.-cardId p) :zone (.-zone p) :slide-idx (.-slideIdx p) :slide-title (.-slideTitle p) :start-sec (.-startSec p) :selected-text (.-selectedText p) :user-note
-                            :user-note $ :ai-target cur-store
-                            , :copied-tip |
-                        if is-alt? (target-and-copy! cur-store target |locate true "|✓ Option+点击：已复制定位到剪贴板并同步至 CLI focus" d!) (target-and-copy! cur-store target |locate false "|已捕获选区并同步至 CLI focus，点击按钮可复制提示词" d!)
+                    (:some p) (handle-ui-capture-host! p get-store d!)
                 on-clear-float $ fn ()
                   fn-type $ Fn (-> Unit) (:features :io :js-ffi :state)
                   d! $ app.types/Op :hide-ai-float
@@ -1610,9 +1636,10 @@
                 chapter-idxs $ foldl (range total) ([])
                   fn (acc idx)
                     fn-type $ Fn (List Number) Number $ -> (List Number)
-                    let
-                        s $ .unwrap $ nth slides idx
-                      if (is-chapter-head-slide? idx s) (conj acc idx) acc
+                    match (nth slides idx)
+                      (:none) acc
+                      (:some s)
+                        if (is-chapter-head-slide? idx s) (conj acc idx) acc
               div
                 {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |16px)
                 div
@@ -1637,7 +1664,10 @@
                       map chapter-idxs $ fn (idx)
                         fn-type $ Fn Number $ -> (JsNullish respo.schema/ChildNode)
                         let
-                            s $ .unwrap $ nth slides idx
+                            s $ .unwrap-or-else (nth slides idx)
+                              fn ()
+                                fn-type $ Fn $ -> app.types/SlideItem
+                                raise |missing-chapter-slide
                           button $ {} (:class-name style/ghost-btn)
                             :style $ {} (:justify-content :flex-start) (:overflow :hidden) (:text-overflow :ellipsis)
                             :inner-text $ if (:has_start_sec s)
@@ -1823,7 +1853,10 @@
                   {} $ :style $ {} (:padding |12px) (:color |#71717a)
                   <> "|此讲义暂无分镜段落。"
                 let
-                    cur-slide $ .unwrap $ nth slides safe-idx
+                    cur-slide $ .unwrap-or-else (nth slides safe-idx)
+                      fn ()
+                        fn-type $ Fn $ -> app.types/SlideItem
+                        raise |missing-deck-slide
                     cur-sec $ if (:has_start_sec cur-slide) (:start_sec cur-slide) -1
                   div
                     {} $ :style $ {} (:display :flex) (:flex-direction :column) (:gap |14px)
@@ -3779,7 +3812,7 @@
         'resolve-effective-news-date $ %{} 'CodeEntry
           :code $ quote $ defn resolve-effective-news-date (selected-date all-dates searching?)
             let
-                latest-date $ if (empty? all-dates) |all $ .unwrap (first all-dates)
+                latest-date $ .unwrap-or (first all-dates) |all
               cond
                   and searching? $ or (= selected-date |all) (= selected-date |latest)
                   , |all
@@ -4004,7 +4037,9 @@
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'mount-target $ %{} 'CodeEntry
           :code $ quote $ defn mount-target ()
-            .unwrap $ respo.ffi.browser/query-selector |.app
+            match (respo.ffi.browser/query-selector |.app)
+              (:some el) el
+              (:none) (raise "|mount target .app not found")
           :schema $ quote $ Fn (-> respo.dom/DomElement) (:features :js-ffi)
         'on-control! $ %{} 'CodeEntry
           :code $ quote $ defn on-control! (control)
@@ -4455,13 +4490,10 @@
             -> $ Option String
         'index-of-id $ %{} 'CodeEntry
           :code $ quote $ defn index-of-id (items target idx)
-            if
-              >= idx $ count items
-              , -1 $ if
-                =
-                  .unwrap $ nth items idx
-                  , target
-                , idx $ index-of-id items target (+ idx 1)
+            match (nth items idx)
+              (:none) -1
+              (:some item)
+                if (= item target) idx $ index-of-id items target $ + idx 1
           :schema $ quote $ Fn (List String) String Number (-> Number)
         'lookup-card $ %{} 'CodeEntry
           :code $ quote $ defn lookup-card (cards cid)
@@ -4725,7 +4757,7 @@
                   if
                     not $ empty? valid-trail
                     let
-                        first-id $ .unwrap $ first valid-trail
+                        first-id $ .unwrap-or (first valid-trail) |
                         expanded-trail $ if
                           and (.blank? route-col)
                             = (count valid-trail) 1
