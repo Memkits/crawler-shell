@@ -2058,7 +2058,7 @@
                         {} $ :style $ {} (:font-size |12px) (:color |#71717a) (:line-height |1.45) (:white-space :nowrap) (:overflow :hidden) (:text-overflow :ellipsis)
                         <> preview
                       span $ {}
-          :schema $ quote $ Fn app.types/CardItem Number Number Bool String (-> respo.schema/Element) (:features :js-ffi)
+          :schema $ quote $ Fn app.types/CardItem Number Number Bool String (-> respo.schema/Element) (:features :io :js-ffi)
         'render-focus-modal $ %{} 'CodeEntry
           :code $ quote $ defn render-focus-modal (store card nonce)
             div
@@ -2145,13 +2145,13 @@
                             (:none) false
                         [] (:id ch)
                           render-directory-item-row ch (+ c-idx 1) open-depth is-next? |
-          :schema $ quote $ Fn app.types/Store app.types/CardItem (List app.types/CardItem) Number (Option String) (-> respo.schema/Element) (:features :js-ffi)
+          :schema $ quote $ Fn app.types/Store app.types/CardItem (List app.types/CardItem) Number (Option String) (-> respo.schema/Element) (:features :io :js-ffi)
         'render-md-block $ %{} 'CodeEntry
           :code $ quote $ defn render-md-block (raw compact?)
             div $ {}
               :class-name $ if compact? "|md-prose md-prose-compact" |md-prose
               :innerHTML $ api/md->html raw
-          :schema $ quote $ Fn String Bool (-> respo.schema/Element) (:features :js-ffi)
+          :schema $ quote $ Fn String Bool (-> respo.schema/Element) (:features :io :js-ffi)
         'render-news-feed-stage $ %{} 'CodeEntry
           :code $ quote $ defn render-news-feed-stage (store active-col-opt)
             let
@@ -3176,7 +3176,7 @@
                               span
                                 {} $ :style $ {} (:font-size |11px) (:color |#71717a) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace")
                                 <> $ str cnt
-          :schema $ quote $ Fn app.types/Store (-> respo.schema/Element) (:features :js-ffi)
+          :schema $ quote $ Fn app.types/Store (-> respo.schema/Element) (:features :io :js-ffi)
         'render-sidebar-day-outline $ %{} 'CodeEntry
           :code $ quote $ defn render-sidebar-day-outline (store)
             let
@@ -3253,7 +3253,7 @@
                             span
                               {} $ :style $ {} (:white-space :nowrap) (:overflow :hidden) (:text-overflow :ellipsis) (:min-width |0)
                               <> $ :title item
-          :schema $ quote $ Fn app.types/Store (-> respo.schema/Element) (:features :js-ffi)
+          :schema $ quote $ Fn app.types/Store (-> respo.schema/Element) (:features :io :js-ffi)
         'render-skeleton-overview $ %{} 'CodeEntry
           :code $ quote $ defn render-skeleton-overview ()
             div
@@ -3283,7 +3283,7 @@
                           :style $ {} (:width |68%) (:height |13px)
                       div $ {} (:class-name |skeleton-block)
                         :style $ {} (:width |110px) (:height |14px)
-          :schema $ quote $ Fn (-> respo.schema/Element)
+          :schema $ quote $ Fn (-> respo.schema/Element) (:features :io)
         'render-tag-list $ %{} 'CodeEntry
           :code $ quote $ defn render-tag-list (tags active-query)
             let
@@ -3308,7 +3308,7 @@
                           Fn *dispatch-op $ -> Unit
                           -> Unit
                         d! $ app.types/Op :set-search $ if active? | clean
-          :schema $ quote $ Fn (List String) String (-> respo.schema/Element)
+          :schema $ quote $ Fn (List String) String (-> respo.schema/Element) (:features :io)
         'render-topbar $ %{} 'CodeEntry
           :code $ quote $ defn render-topbar (store active-col-opt active-card-opt)
             let
@@ -3531,7 +3531,7 @@
                   span
                     {} $ :style $ {} (:font-size |10.5px) (:color |#a1a1aa) (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace") (:flex-shrink |0)
                     <> $ :id col
-          :schema $ quote $ Fn app.types/CollectionItem Number (-> respo.schema/Element)
+          :schema $ quote $ Fn app.types/CollectionItem Number (-> respo.schema/Element) (:features :io)
         'render-topic-root-pane $ %{} 'CodeEntry
           :code $ quote $ defn render-topic-root-pane (store active-col-opt scoped-cards filtered-flat)
             let
@@ -3612,7 +3612,7 @@
                             :date_key item
                         [] (:id item)
                           render-directory-item-row item (+ idx 1) 0 is-open? prov
-          :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (List app.types/CardItem) (List app.types/CardItem) (-> respo.schema/Element) (:features :js-ffi)
+          :schema $ quote $ Fn app.types/Store (Option app.types/CollectionItem) (List app.types/CardItem) (List app.types/CardItem) (-> respo.schema/Element) (:features :io :js-ffi)
         'render-topics-hub-stage $ %{} 'CodeEntry
           :code $ quote $ defn render-topics-hub-stage (store filtered-flat)
             let
@@ -3808,7 +3808,7 @@
                                         {} $ :style $ {} (:font-family "|ui-monospace, SFMono-Regular, Menlo, monospace") (:flex-shrink |0)
                                         <> $ :id item
                       span $ {}
-          :schema $ quote $ Fn app.types/Store (List app.types/CardItem) (-> respo.schema/Element)
+          :schema $ quote $ Fn app.types/Store (List app.types/CardItem) (-> respo.schema/Element) (:features :io)
         'resolve-effective-news-date $ %{} 'CodeEntry
           :code $ quote $ defn resolve-effective-news-date (selected-date all-dates searching?)
             let
