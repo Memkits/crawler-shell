@@ -3,6 +3,9 @@ import { defineConfig } from "vite";
 const backendTarget = process.env.CRAWLER_SHELL_SERVER_URL || "http://127.0.0.1:4310";
 
 export default defineConfig({
+  build: {
+    sourcemap: true,
+  },
   server: {
     port: 3000,
     proxy: {
